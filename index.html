@@ -5,64 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>TiN 2 — Taktiksel 2v2 / 3v3 Arena</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <style>
-    @keyframes floatDamage {
-      0% { opacity: 1; transform: translate(-50%, 0) scale(1); }
-      100% { opacity: 0; transform: translate(-50%, -34px) scale(1.2); }
-    }
-    .dmg-pop { animation: floatDamage 0.75s ease-out forwards; }
-    .smooth-unit { transition: left 0.14s linear, top 0.14s linear, transform 0.15s ease; }
-  </style>
 </head>
-<body class="bg-[#070b14] text-slate-100 select-none overflow-x-hidden">
-  <div id="app" class="min-h-screen max-w-md mx-auto flex flex-col justify-between p-3 space-y-3"></div>
+<body style="background:#070b14;color:#f1f5f9;margin:0;padding:12px;font-family:sans-serif;user-select:none;">
+  <div id="app" style="max-width:440px;margin:0 auto;"></div>
 
   <script>
-    const SUPABASE_URL = "";
-    const SUPABASE_ANON_KEY = "";
-
-    const sb = (SUPABASE_URL.startsWith("http") && SUPABASE_ANON_KEY.length > 20 && window.supabase)
-      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-      : null;
-
     const VIP_GMAIL = "acaratakan2000@gmail.com";
-
-    const AudioFX = {
-      ctx: null,
-      play(type) {
-        try {
-          if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.connect(gain);
-          gain.connect(this.ctx.destination);
-          const now = this.ctx.currentTime;
-          if (type === "shoot") {
-            osc.type = "sawtooth";
-            osc.frequency.setValueAtTime(320, now);
-            osc.frequency.exponentialRampToValueAtTime(75, now + 0.09);
-            gain.gain.setValueAtTime(0.14, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-            osc.start(now); osc.stop(now + 0.09);
-          } else if (type === "hit") {
-            osc.type = "triangle";
-            osc.frequency.setValueAtTime(160, now);
-            osc.frequency.exponentialRampToValueAtTime(55, now + 0.12);
-            gain.gain.setValueAtTime(0.18, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-            osc.start(now); osc.stop(now + 0.12);
-          } else if (type === "win") {
-            osc.type = "sine";
-            osc.frequency.setValueAtTime(440, now);
-            osc.frequency.setValueAtTime(660, now + 0.12);
-            gain.gain.setValueAtTime(0.15, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-            osc.start(now); osc.stop(now + 0.32);
-          }
-        } catch (e) {}
-      }
-    };
 
     const DEFENSE_POOL = [
       "Yakın Dövüş Savunması",
@@ -73,7 +21,6 @@
       "Hasar Emilimi"
     ];
 
-    // Metin2 tarzı ağırlıklı oran şansı: düşük oranlar sık, %13-%15 nadir (en fazla %15)
     const RATE_WEIGHTS = [
       { val: 1, w: 16 }, { val: 2, w: 15 }, { val: 3, w: 14 }, { val: 4, w: 13 },
       { val: 5, w: 11 }, { val: 6, w: 9 },  { val: 7, w: 7 },  { val: 8, w: 5 },
@@ -81,8 +28,8 @@
       { val: 13, w: 0.6 }, { val: 14, w: 0.35 }, { val: 15, w: 0.18 }
     ];
 
-    function rollRatePercent() {
-      const total = RATE_WEIGHTS.reduce((acc, item) => acc + item.w, 0);
+    function rollRate() {
+      const total = RATE_WEIGHTS.reduce((s, x) => s + x.w, 0);
       let r = Math.random() * total;
       for (const item of RATE_WEIGHTS) {
         r -= item.w;
@@ -91,17 +38,16 @@
       return 1;
     }
 
-    function rollDefense() {
-      const d = DEFENSE_POOL[Math.floor(Math.random() * DEFENSE_POOL.length)];
-      const rate = rollRatePercent();
-      return { text: `${d} +%${rate}`, rate };
+    function rollStat() {
+      const name = DEFENSE_POOL[Math.floor(Math.random() * DEFENSE_POOL.length)];
+      const rate = rollRate();
+      return { text: `${name} +%${rate}`, rate };
     }
 
     const state = {
       tab: "lobby",
       gmail: "",
       loggedGmail: null,
-      cloudSynced: false,
       unlimitedGems: false,
       mode: "2v2",
       arena: 1,
@@ -113,20 +59,17 @@
       selectedSlot: "weapon",
       checkout: null,
       enchantNotice: null,
-      msg: "Hoş geldin ATTO! Sistemler hazır.",
+      msg: "Hoş geldin ATTO! Oyun hazır.",
       inMatch: false,
       crouched: false,
       aiming: false,
-      gemOnField: false,
       allies: [],
       enemies: [],
-      bullets: [],
-      popups: [],
       equipment: {
         weapon: { name: "Taarruz Tüfeği", range: 36, fragments: 1, star: 1, d1: "Menzilli Silah Savunması +%5", d2: null, d3: null },
-        helmet: { name: "Taktiksel Kask", range: 32, fragments: 0, star: 1, d1: "Kritik Hasar Direnci +%6", d2: null, d3: null },
-        belt: { name: "Savaş Kemeri", range: 32, fragments: 0, star: 1, d1: null, d2: null, d3: null },
-        boots: { name: "Çevik Bot", range: 34, fragments: 0, star: 1, d1: null, d2: null, d3: null }
+        helmet: { name: "Taktiksel Kask", fragments: 0, star: 1, d1: "Kritik Hasar Direnci +%6", d2: null, d3: null },
+        belt: { name: "Savaş Kemeri", fragments: 0, star: 1, d1: null, d2: null, d3: null },
+        boots: { name: "Çevik Bot", fragments: 0, star: 1, d1: null, d2: null, d3: null }
       },
       quests: [
         { id: 1, title: "Arenada 2 Maç Kazan", progress: 0, target: 2, rewardCoins: 35, scrollChance: 0.25, done: false },
@@ -134,10 +77,7 @@
       ]
     };
 
-    let moveTimer = null;
-    let battleLoop = null;
-
-    function applyVipIfNeeded(mail) {
+    function applyVip(mail) {
       if (mail === VIP_GMAIL) {
         state.unlimitedGems = true;
         state.gems = 999999;
@@ -148,314 +88,142 @@
 
     function reqWins(a) { return a === 1 ? 25 : 15; }
     function calcStar(f) { return f >= 8 ? 4 : f >= 4 ? 3 : f >= 2 ? 2 : 1; }
-
-    function getWeaponRange() {
-      const baseRange = state.equipment.weapon.range || 36;
-      const starBonus = (state.equipment.weapon.star - 1) * 3;
-      const aimBonus = state.aiming ? 12 : 0;
-      return baseRange + starBonus + aimBonus;
+    function getRange() {
+      return (state.equipment.weapon.range || 36) + (state.equipment.weapon.star - 1) * 3 + (state.aiming ? 12 : 0);
     }
 
-    async function save() {
+    function save() {
       if (!state.loggedGmail) return;
-      applyVipIfNeeded(state.loggedGmail);
-
-      const snapshot = {
+      applyVip(state.loggedGmail);
+      localStorage.setItem("tin2_" + state.loggedGmail, JSON.stringify({
         mode: state.mode, arena: state.arena, wins: state.wins, coins: state.coins,
         gems: state.gems, scrolls: state.scrolls, unlimitedGems: state.unlimitedGems,
         thirdSlotUnlocked: state.thirdSlotUnlocked, equipment: state.equipment, quests: state.quests
-      };
-      localStorage.setItem("tin2_" + state.loggedGmail, JSON.stringify(snapshot));
-
-      if (sb) {
-        try {
-          await sb.from("tin2_profiles").upsert({
-            gmail: state.loggedGmail,
-            arena: state.arena,
-            wins: state.wins,
-            coins: state.coins,
-            gems: state.gems,
-            scrolls: state.scrolls,
-            third_slot_unlocked: state.thirdSlotUnlocked,
-            selected_mode: state.mode,
-            equipment: state.equipment,
-            updated_at: new Date().toISOString()
-          });
-          state.cloudSynced = true;
-        } catch (e) {}
-      }
+      }));
     }
 
-    async function login() {
+    function login() {
       const mail = (state.gmail || "").trim().toLowerCase();
       if (!mail.endsWith("@gmail.com")) {
-        state.msg = "Lütfen geçerli bir @gmail.com gir.";
+        state.msg = "Geçerli @gmail.com gir.";
         return render();
       }
-
-      if (sb) {
-        try {
-          const { data } = await sb.from("tin2_profiles").select("*").eq("gmail", mail).maybeSingle();
-          if (data) {
-            state.loggedGmail = mail;
-            state.arena = data.arena;
-            state.wins = data.wins;
-            state.coins = data.coins;
-            state.gems = data.gems;
-            state.scrolls = data.scrolls;
-            state.thirdSlotUnlocked = data.third_slot_unlocked;
-            state.mode = data.selected_mode || "2v2";
-            if (data.equipment) state.equipment = data.equipment;
-            state.cloudSynced = true;
-            applyVipIfNeeded(mail);
-            await save();
-            state.msg = mail === VIP_GMAIL
-              ? "VIP Hesap aktif: Sınırsız Elmas, 1000+ Para, 100+ Efsun!"
-              : "Supabase bulut hesabı yüklendi: " + mail;
-            return render();
-          }
-        } catch (e) {}
-      }
-
       const raw = localStorage.getItem("tin2_" + mail);
       if (raw) {
         Object.assign(state, JSON.parse(raw), { loggedGmail: mail, gmail: mail, inMatch: false, checkout: null });
-        applyVipIfNeeded(mail);
-        await save();
-        state.msg = mail === VIP_GMAIL
-          ? "VIP Hesap aktif: Sınırsız Elmas, 1000+ Para, 100+ Efsun!"
-          : "Hesap yüklendi: " + mail;
       } else {
         state.loggedGmail = mail;
-        applyVipIfNeeded(mail);
-        await save();
-        state.msg = mail === VIP_GMAIL
-          ? "VIP Hesap açıldı: Sınırsız Elmas, 1000 Para, 100 Efsun!"
-          : "Yeni hesap açıldı: " + mail;
       }
+      applyVip(mail);
+      save();
+      state.msg = mail === VIP_GMAIL
+        ? "VIP Hesap aktif: Sınırsız Elmas, 1000+ Para, 100+ Efsun!"
+        : "Giriş yapıldı: " + mail;
       render();
     }
 
-    async function applyEnchantScroll() {
+    function useEnchant() {
       if (state.scrolls <= 0) {
-        state.msg = "Efsun Nesnen kalmadı!";
+        state.msg = "Efsun Nesnen yok!";
         return render();
       }
       state.scrolls -= 1;
       const item = state.equipment[state.selectedSlot];
-
-      const r1 = rollDefense();
-      const r2 = rollDefense();
-      const r3 = state.thirdSlotUnlocked ? rollDefense() : null;
-
+      const r1 = rollStat();
+      const r2 = rollStat();
+      const r3 = state.thirdSlotUnlocked ? rollStat() : null;
       item.d1 = r1.text;
       item.d2 = r2.text;
       item.d3 = r3 ? r3.text : null;
-
-      const rolledList = [r1, r2, ...(r3 ? [r3] : [])];
       state.enchantNotice = {
         itemName: item.name,
-        slotLabel: state.selectedSlot.toUpperCase(),
-        entries: rolledList,
-        maxRate: Math.max(...rolledList.map(x => x.rate))
+        list: [r1, r2, ...(r3 ? [r3] : [])]
       };
-      state.msg = `${item.name} efsunlandı! Gelen özellikler bildirimde gösterildi.`;
-      await save();
+      state.msg = `${item.name} efsunlandı! Özellik bildirimi açıldı.`;
+      save();
       render();
-    }
-
-    function spawnEffect(x1, y1, x2, y2, color, dmgText, tx, ty) {
-      const id = Math.random().toString(36).slice(2);
-      state.bullets.push({ id, x1, y1, x2, y2, color });
-      if (dmgText) state.popups.push({ id, x: tx, y: ty, text: dmgText, color });
-      setTimeout(() => {
-        state.bullets = state.bullets.filter(b => b.id !== id);
-        state.popups = state.popups.filter(p => p.id !== id);
-        if (state.inMatch) render();
-      }, 650);
     }
 
     function startMatch() {
       const n = state.mode === "3v3" ? 3 : 2;
       const bonusHp = (state.equipment.helmet.star - 1) * 15;
       state.allies = Array.from({ length: n }, (_, i) => ({
-        id: "a" + i,
-        name: i === 0 ? "SEN" : "DOST-" + i,
-        x: 24 + i * 26,
-        y: 74,
-        hp: 100 + (i === 0 ? bonusHp : 0),
-        maxHp: 100 + (i === 0 ? bonusHp : 0),
-        isPlayer: i === 0
+        id: "a" + i, name: i === 0 ? "SEN" : "DOST-" + i,
+        x: 24 + i * 26, y: 74, hp: 100 + (i === 0 ? bonusHp : 0), isPlayer: i === 0
       }));
-      const eHp = 90 + (state.arena - 1) * 10;
       state.enemies = Array.from({ length: n }, (_, i) => ({
-        id: "e" + i,
-        name: "RAKİP-" + (i + 1),
-        x: 24 + i * 26,
-        y: 34,
-        hp: eHp,
-        maxHp: eHp
+        id: "e" + i, name: "RAKİP-" + (i + 1),
+        x: 24 + i * 26, y: 34, hp: 90 + (state.arena - 1) * 10
       }));
-      state.bullets = [];
-      state.popups = [];
       state.inMatch = true;
       state.crouched = false;
       state.aiming = false;
-      state.gemOnField = state.arena >= 3 && Math.random() < 0.5;
-      state.msg = `Menzil: ${getWeaponRange()}br • Rakiplere yaklaş ve ateş et!`;
-
-      clearInterval(battleLoop);
-      battleLoop = setInterval(aiTick, 1150);
+      state.msg = `Menzil: ${getRange()}br • Yaklaş ve ateş et!`;
       render();
     }
 
-    function aiTick() {
-      if (!state.inMatch) return;
-      const aliveA = state.allies.filter(a => a.hp > 0);
-      const aliveE = state.enemies.filter(e => e.hp > 0);
-      if (!aliveA.length || !aliveE.length) return;
-
-      aliveA.forEach(a => {
-        if (!a.isPlayer) {
-          a.x = Math.max(12, Math.min(88, a.x + (Math.random() - 0.5) * 10));
-          a.y = Math.max(54, Math.min(82, a.y + (Math.random() - 0.5) * 6));
-        }
-      });
-      aliveE.forEach(e => {
-        e.x = Math.max(12, Math.min(88, e.x + (Math.random() - 0.5) * 12));
-        e.y = Math.max(20, Math.min(48, e.y + (Math.random() - 0.5) * 6));
-      });
-
-      const allyShooter = aliveA.find(a => !a.isPlayer);
-      if (allyShooter && aliveE.length) {
-        const t = aliveE[Math.floor(Math.random() * aliveE.length)];
-        const d = 10 + Math.floor(Math.random() * 6);
-        t.hp = Math.max(0, t.hp - d);
-        spawnEffect(allyShooter.x, allyShooter.y, t.x, t.y, "#38bdf8", `-${d}`, t.x, t.y);
-      }
-
-      const enemyShooter = aliveE[Math.floor(Math.random() * aliveE.length)];
-      if (enemyShooter && aliveA.length) {
-        const t = aliveA[Math.floor(Math.random() * aliveA.length)];
-        const dist = Math.hypot(enemyShooter.x - t.x, enemyShooter.y - t.y);
-        if (dist <= 44) {
-          const shield = (t.isPlayer && state.crouched) ? 0.6 : 1;
-          const d = Math.max(4, Math.round((9 + state.arena * 2) * shield));
-          t.hp = Math.max(0, t.hp - d);
-          if (t.isPlayer) AudioFX.play("hit");
-          spawnEffect(enemyShooter.x, enemyShooter.y, t.x, t.y, "#fb7185", `-${d}`, t.x, t.y);
-        }
-      }
-
-      if (state.enemies.every(e => e.hp <= 0)) endMatch(true);
-      else if (state.allies.every(a => a.hp <= 0)) endMatch(false);
-      else render();
-    }
-
-    function startMove(dx, dy) {
-      stopMove();
-      const step = state.crouched ? 3.2 : 5.2;
-      moveTimer = setInterval(() => {
-        const me = state.allies.find(a => a.isPlayer);
-        if (!me || me.hp <= 0) return;
-        me.x = Math.max(10, Math.min(90, me.x + dx * step));
-        me.y = Math.max(15, Math.min(85, me.y + dy * step));
-        render();
-      }, 75);
-    }
-
-    function stopMove() {
-      if (moveTimer) { clearInterval(moveTimer); moveTimer = null; }
+    function movePlayer(dx, dy) {
+      const me = state.allies.find(a => a.isPlayer);
+      if (!me) return;
+      const step = state.crouched ? 4 : 7;
+      me.x = Math.max(10, Math.min(90, me.x + dx * step));
+      me.y = Math.max(15, Math.min(85, me.y + dy * step));
+      render();
     }
 
     function shoot() {
       const me = state.allies.find(a => a.isPlayer);
-      if (!me || me.hp <= 0) return;
-      const aliveE = state.enemies.filter(e => e.hp > 0);
-      if (!aliveE.length) return;
-
-      aliveE.sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
-      const target = aliveE[0];
-      const dist = Math.hypot(target.x - me.x, target.y - me.y);
-      const maxRange = getWeaponRange();
-
-      if (dist > maxRange) {
-        state.msg = `Menzil dışında (${Math.round(dist)}/${maxRange}br)! İlerle veya NİŞAN al.`;
+      const alive = state.enemies.filter(e => e.hp > 0);
+      if (!me || !alive.length) return;
+      alive.sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
+      const t = alive[0];
+      const dist = Math.hypot(t.x - me.x, t.y - me.y);
+      const maxR = getRange();
+      if (dist > maxR) {
+        state.msg = `Menzil dışında (${Math.round(dist)}/${maxR}br)! İlerle veya NİŞAN al.`;
         return render();
       }
-
       const dmg = Math.round(22 * (1 + (state.equipment.weapon.star - 1) * 0.25) * (state.aiming ? 1.25 : 1));
-      target.hp = Math.max(0, target.hp - dmg);
-      AudioFX.play("shoot");
-      spawnEffect(me.x, me.y, target.x, target.y, "#fbbf24", `-${dmg}`, target.x, target.y);
-      state.msg = `${target.name} (${Math.round(dist)}br) hedefine -${dmg} hasar!`;
+      t.hp = Math.max(0, t.hp - dmg);
+      state.msg = `${t.name} hedefine -${dmg} hasar!`;
       if (state.enemies.every(e => e.hp <= 0)) return endMatch(true);
+
+      const eDmg = Math.max(5, Math.round(11 * (state.crouched ? 0.6 : 1)));
+      me.hp = Math.max(0, me.hp - eDmg);
+      if (me.hp <= 0) return endMatch(false);
       render();
     }
 
-    async function endMatch(win) {
-      stopMove();
-      clearInterval(battleLoop);
+    function endMatch(win) {
       state.inMatch = false;
       if (win) {
-        AudioFX.play("win");
         state.wins += 1;
-        const finalGain = Math.round((20 + (state.arena - 1) * 15) * (state.mode === "3v3" ? 1.15 : 1));
-        state.coins += finalGain;
+        const gain = Math.round((20 + (state.arena - 1) * 15) * (state.mode === "3v3" ? 1.15 : 1));
+        state.coins += gain;
         if (Math.random() < 0.25) state.scrolls += 1;
         if (state.wins >= reqWins(state.arena)) {
           state.arena += 1;
           state.wins = 0;
         }
-        state.quests.forEach(q => {
-          if (!q.done && q.title.toLowerCase().includes("maç")) {
-            q.progress = Math.min(q.target, q.progress + 1);
-          }
-        });
-        await save();
-        state.msg = `KAZANDIN! +${finalGain} Para`;
+        save();
+        state.msg = `KAZANDIN! +${gain} Para`;
       } else {
         state.wins = Math.max(0, state.wins - 1);
-        await save();
+        save();
         state.msg = "KAYBETTİN! Galibiyet -1 düştü.";
       }
       render();
     }
 
-    async function confirmOrder() {
-      if (!state.checkout) return;
-      if (sb && state.loggedGmail) {
-        try {
-          await sb.from("tin2_orders").insert({
-            gmail: state.loggedGmail,
-            product_code: state.checkout.code,
-            amount_try: state.checkout.price,
-            status: "completed"
-          });
-        } catch (e) {}
-      }
-      if (state.checkout.code === "SLOT3") state.thirdSlotUnlocked = true;
-      else {
-        const w = state.equipment.weapon;
-        w.fragments = Math.min(8, w.fragments + 4);
-        w.star = calcStar(w.fragments);
-      }
-      state.checkout = null;
-      await save();
-      state.msg = "Ödeme onaylandı!";
-      render();
-    }
-
-    function soldierSvg(u, ally, crouch) {
-      const fill = u.isPlayer ? "#f59e0b" : (ally ? "#0ea5e9" : "#e11d48");
-      const dead = u.hp <= 0 ? "opacity-25 grayscale" : "";
-      const sc = crouch ? "scale-90" : "scale-100";
+    function soldierHtml(u, ally, crouch) {
+      const col = u.isPlayer ? "#f59e0b" : (ally ? "#0ea5e9" : "#e11d48");
+      const sc = crouch ? "scale(0.88)" : "scale(1)";
       return `
-        <div style="left:${u.x}%;top:${u.y}%" class="smooth-unit -translate-x-1/2 -translate-y-1/2 absolute flex flex-col items-center ${dead} ${sc}">
-          <span class="text-[9px] font-bold bg-black/75 px-1 rounded">${u.name} (${u.hp})</span>
+        <div style="position:absolute;left:${u.x}%;top:${u.y}%;transform:translate(-50%,-50%) ${sc};text-align:center;">
+          <div style="font-size:9px;font-weight:700;background:rgba(0,0,0,0.75);padding:1px 4px;border-radius:4px;">${u.name} (${u.hp})</div>
           <svg width="34" height="34" viewBox="0 0 32 32">
             <line x1="22" y1="${ally ? 14 : 18}" x2="22" y2="${ally ? 3 : 29}" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round" />
-            <rect x="6" y="10" width="20" height="12" rx="6" fill="${fill}" stroke="#020617" stroke-width="1.5" />
+            <rect x="6" y="10" width="20" height="12" rx="6" fill="${col}" stroke="#020617" stroke-width="1.5" />
             <circle cx="16" cy="16" r="5" fill="#fffbeb" stroke="#020617" stroke-width="1.5" />
           </svg>
         </div>
@@ -466,30 +234,119 @@
       const app = document.getElementById("app");
       if (state.inMatch) {
         app.innerHTML = `
-          <div class="flex justify-between text-xs bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-            <span class="text-amber-400 font-bold">ARENA ${state.arena} (${state.mode})</span>
-            <span class="truncate mx-2">${state.msg}</span>
-            <button onclick="endMatch(false)" class="text-rose-400 underline shrink-0">Çık</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;padding:10px;border-radius:12px;font-size:12px;margin-bottom:10px;">
+            <b style="color:#fbbf24;">ARENA ${state.arena} (${state.mode})</b>
+            <span>${state.msg}</span>
+            <button onclick="endMatch(false)" style="color:#fb7185;background:none;border:none;text-decoration:underline;">Çık</button>
           </div>
-          <div class="relative flex-1 min-h-[340px] rounded-2xl bg-[radial-gradient(circle_at_center,#162238_0%,#090e1a_100%)] border border-slate-800 overflow-hidden">
-            <div class="absolute left-[18%] top-[47%] w-16 h-5 rounded bg-slate-700 border border-slate-500 text-[9px] flex items-center justify-center">SİPER</div>
-            <div class="absolute right-[18%] top-[47%] w-16 h-5 rounded bg-slate-700 border border-slate-500 text-[9px] flex items-center justify-center">SİPER</div>
-            ${state.gemOnField ? `
-              <button onclick="state.gemOnField=false; if(!state.unlimitedGems) state.gems+=1; save(); state.msg='+1 Nadir Elmas!'; render();"
-                style="left:50%;top:48%" class="-translate-x-1/2 -translate-y-1/2 absolute px-2 py-1 rounded-full bg-cyan-500/25 border border-cyan-300 text-cyan-200 text-[10px] font-black animate-bounce">
-                💎 ELMAS
-              </button>
-            ` : ""}
-            <svg class="pointer-events-none absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-              ${state.bullets.map(b => `<line x1="${b.x1}" y1="${b.y1}" x2="${b.x2}" y2="${b.y2}" stroke="${b.color}" stroke-width="0.9" stroke-dasharray="2 1" />`).join("")}
-            </svg>
-            ${state.enemies.map(e => soldierSvg(e, false, false)).join("")}
-            ${state.allies.map(a => soldierSvg(a, true, a.isPlayer && state.crouched)).join("")}
-            ${state.popups.map(p => `<div style="left:${p.x}%;top:${p.y}%;color:${p.color}" class="dmg-pop pointer-events-none absolute font-black text-xs">${p.text}</div>`).join("")}
+          <div style="position:relative;height:330px;background:radial-gradient(circle,#162238 0%,#090e1a 100%);border:1px solid #1e293b;border-radius:16px;overflow:hidden;margin-bottom:10px;">
+            <div style="position:absolute;left:18%;top:47%;width:64px;height:20px;background:#334155;border-radius:6px;font-size:9px;display:flex;align-items:center;justify-content:center;">SİPER</div>
+            <div style="position:absolute;right:18%;top:47%;width:64px;height:20px;background:#334155;border-radius:6px;font-size:9px;display:flex;align-items:center;justify-content:center;">SİPER</div>
+            ${state.enemies.map(e => soldierHtml(e, false, false)).join("")}
+            ${state.allies.map(a => soldierHtml(a, true, a.isPlayer && state.crouched)).join("")}
           </div>
-          <div class="grid grid-cols-2 gap-3 items-center">
-            <div class="grid grid-cols-3 gap-1 w-32 mx-auto">
-              <div></div><button onpointerdown="startMove(0,-1)" onpointerup="stopMove()" onpointerleave="stopMove()" class="h-10 rounded bg-slate-800 font-bold">▲</button><div></div>
-              <button onpointerdown="startMove(-1,0)" onpointerup="stopMove()" onpointerleave="stopMove()" class="h-10 rounded bg-slate-800 font-bold">◀</button>
-              <button onpointerdown="startMove(0,1)" onpointerup="stopMove()" onpointerleave="stopMove()" class="h-10 rounded bg-slate-800 font-bold">▼</button>
-              <button onpointerdown="startMove(1,0)" onpointerup="stopMove()" onpointerleave="stopM
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;">
+            <div style="display:grid;grid-template-columns:repeat(3,36px);gap:4px;justify-content:center;">
+              <div></div><button onclick="movePlayer(0,-1)" style="height:36px;background:#1e293b;color:#fff;border:none;border-radius:8px;font-weight:700;">▲</button><div></div>
+              <button onclick="movePlayer(-1,0)" style="height:36px;background:#1e293b;color:#fff;border:none;border-radius:8px;font-weight:700;">◀</button>
+              <button onclick="movePlayer(0,1)" style="height:36px;background:#1e293b;color:#fff;border:none;border-radius:8px;font-weight:700;">▼</button>
+              <button onclick="movePlayer(1,0)" style="height:36px;background:#1e293b;color:#fff;border:none;border-radius:8px;font-weight:700;">▶</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <button onclick="state.aiming=!state.aiming;render();" style="padding:8px;border-radius:8px;border:1px solid ${state.aiming ? "#fbbf24" : "#334155"};background:#1e293b;color:#fff;font-size:11px;font-weight:700;">NİŞAN</button>
+                <button onclick="state.crouched=!state.crouched;render();" style="padding:8px;border-radius:8px;border:1px solid ${state.crouched ? "#34d399" : "#334155"};background:#1e293b;color:#fff;font-size:11px;font-weight:700;">EĞİL</button>
+              </div>
+              <button onclick="shoot()" style="padding:12px;border-radius:10px;border:none;background:#e11d48;color:#fff;font-weight:900;font-size:13px;">ATEŞ ET (${getRange()}br)</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const eq = state.equipment[state.selectedSlot];
+      const gemTxt = state.unlimitedGems ? "∞ (Sınırsız)" : state.gems;
+
+      app.innerHTML = `
+        <div style="background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:12px;margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <b style="color:#fbbf24;font-size:16px;">TiN 2</b>
+            <span style="font-size:12px;color:#cbd5e1;">Arena ${state.arena} (${state.wins}/${reqWins(state.arena)})</span>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <input value="${state.gmail}" oninput="state.gmail=this.value" placeholder="Gmail (1 mail = 1 hesap)" style="flex:1;padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#020617;color:#fff;font-size:12px;" />
+            <button onclick="login()" style="padding:7px 12px;border-radius:8px;border:none;background:#fff;color:#020617;font-weight:800;font-size:12px;">Giriş</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;font-size:12px;margin-bottom:8px;">
+            <div style="background:#020617;padding:6px;border-radius:8px;">Para: <b style="color:#fcd34d;">${state.coins}</b></div>
+            <div style="background:#020617;padding:6px;border-radius:8px;">Elmas: <b style="color:#67e8f9;">${gemTxt}</b></div>
+            <div style="background:#020617;padding:6px;border-radius:8px;">Efsun: <b style="color:#f0abfc;">${state.scrolls}</b></div>
+          </div>
+          <div style="font-size:12px;color:#fde68a;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);border-radius:8px;padding:7px 10px;">${state.msg}</div>
+        </div>
+
+        ${state.enchantNotice ? `
+          <div style="background:rgba(112,26,117,0.35);border:1px solid #e879f9;border-radius:14px;padding:10px;margin-bottom:10px;font-size:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <b style="color:#f5d0fe;">EFSUN ÖZELLİK BİLDİRİMİ • ${state.enchantNotice.itemName}</b>
+              <button onclick="state.enchantNotice=null;render();" style="background:none;border:none;color:#e2e8f0;text-decoration:underline;font-size:11px;">Kapat</button>
+            </div>
+            ${state.enchantNotice.list.map((it, idx) => `
+              <div style="background:rgba(0,0,0,0.35);padding:5px 8px;border-radius:8px;margin-bottom:4px;display:flex;justify-content:space-between;">
+                <span>${idx + 1}. Özellik: <b style="color:#6ee7b7;">${it.text}</b></span>
+                <span style="color:#fbbf24;font-weight:700;">Max +%15</span>
+              </div>
+            `).join("")}
+          </div>
+        ` : ""}
+
+        ${state.tab === "lobby" ? `
+          <div style="background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:14px;margin-bottom:10px;">
+            <div style="font-weight:800;margin-bottom:8px;">Mod Seç (${state.mode}) • Menzil: ${getRange()}br</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+              <button onclick="state.mode='2v2';save();render();" style="padding:10px;border-radius:10px;border:none;font-weight:800;font-size:12px;background:${state.mode==="2v2"?"#f59e0b":"#020617"};color:${state.mode==="2v2"?"#020617":"#fff"};">2v2</button>
+              <button onclick="state.mode='3v3';save();render();" style="padding:10px;border-radius:10px;border:none;font-weight:800;font-size:12px;background:${state.mode==="3v3"?"#f59e0b":"#020617"};color:${state.mode==="3v3"?"#020617":"#fff"};">3v3</button>
+            </div>
+            <button onclick="startMatch()" style="width:100%;padding:13px;border-radius:12px;border:none;background:#10b981;color:#020617;font-weight:900;font-size:14px;">ARENAYA GİR</button>
+          </div>
+        ` : ""}
+
+        ${state.tab === "equipment" ? `
+          <div style="background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:12px;margin-bottom:10px;">
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px;">
+              ${[["weapon","Silah"],["helmet","Kask"],["belt","Kemer"],["boots","Bot"]].map(([k,l]) => `
+                <button onclick="state.selectedSlot='${k}';render();" style="padding:7px;border-radius:8px;border:none;font-size:11px;font-weight:700;background:${state.selectedSlot===k?"#f59e0b":"#020617"};color:${state.selectedSlot===k?"#020617":"#cbd5e1"};">${l}</button>
+              `).join("")}
+            </div>
+            <div style="font-size:13px;font-weight:800;margin-bottom:8px;">${eq.name} • Seviye ${eq.star}/4 (${eq.fragments}/8 Parçacık)</div>
+            <button onclick="if(state.coins<30){state.msg='30 Para lazım';return render();}state.coins-=30;eq.fragments=Math.min(8,eq.fragments+1);eq.star=calcStar(eq.fragments);save();state.msg='Parçacık eklendi';render();" style="width:100%;padding:9px;border-radius:10px;border:1px solid #334155;background:#1e293b;color:#fcd34d;font-weight:700;font-size:12px;margin-bottom:8px;">Parçacık Ekle (30 Para)</button>
+            <div style="font-size:12px;margin-bottom:10px;">
+              <div style="background:#020617;padding:7px 9px;border-radius:8px;margin-bottom:5px;">1. Efsun: ${eq.d1 || "Boş"}</div>
+              <div style="background:#020617;padding:7px 9px;border-radius:8px;margin-bottom:5px;">2. Efsun: ${eq.d2 || "Boş"}</div>
+              <div style="background:#020617;padding:7px 9px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;">
+                <span>3. Efsun: ${state.thirdSlotUnlocked ? (eq.d3 || "Açık") : "Kilitli"}</span>
+                ${!state.thirdSlotUnlocked ? `<button onclick="state.checkout={code:'SLOT3',name:'3. Savunma Slotu',price:79};render();" style="padding:4px 8px;border-radius:6px;border:none;background:#f59e0b;color:#020617;font-weight:800;font-size:11px;">Aç (79 TL)</button>` : ""}
+              </div>
+            </div>
+            <button onclick="useEnchant()" style="width:100%;padding:11px;border-radius:10px;border:none;background:#c026d3;color:#fff;font-weight:800;font-size:12px;">Efsun Nesnesi Bas (${state.scrolls}) • Oran Max +%15</button>
+          </div>
+        ` : ""}
+
+        ${state.tab === "shop" ? `
+          <div style="background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:12px;margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <div><div style="font-size:13px;font-weight:700;">3. Arena Özel Silah</div><div style="font-size:11px;color:#67e8f9;">3. Arenada • 150 Para + 2 Elmas</div></div>
+              <button onclick="if(state.arena<3||state.coins<150||(!state.unlimitedGems&&state.gems<2)){state.msg='Şartlar sağlanmadı';return render();}state.coins-=150;if(!state.unlimitedGems)state.gems-=2;save();state.msg='Silah alındı!';render();" style="padding:8px 12px;border-radius:10px;border:none;background:#06b6d4;color:#020617;font-weight:800;font-size:12px;">Al</button>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div><div style="font-size:13px;font-weight:700;color:#fcd34d;">Güçlü Silah +4 Parçacık</div><div style="font-size:11px;color:#94a3b8;">Ödeme penceresi</div></div>
+              <button onclick="state.checkout={code:'PRO',name:'Güçlü Silah +4 Parçacık',price:149};render();" style="padding:8px 12px;border-radius:10px;border:none;background:#f59e0b;color:#020617;font-weight:800;font-size:12px;">149 TL</button>
+            </div>
+          </div>
+        ` : ""}
+
+        ${state.tab === "quests" ? `
+          <div style="margin-bottom:10px;">
+            ${state.quests.map(q => `
+              <div style="background:#0f172a;border:1px solid #1e293b;border-radius:14px;padding:11px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+                <div><div style="font-size:13px;font-weight:700;">${q.title}</div><div style="font-size:11px;color:#94a3b8;">${q.progress}/${q.targ
