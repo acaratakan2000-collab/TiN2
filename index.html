@@ -6,19 +6,27 @@
   <title>TiN 2</title>
 </head>
 <body style="background:#060a13;color:#f1f5f9;font-family:sans-serif;margin:0;padding:10px;">
-  <div id="app" style="max-width:460px;margin:0 auto;"></div>
+  <div id="app" style="max-width:480px;margin:0 auto;"></div>
 
   <script>
     const VIP = "acaratakan2000@gmail.com";
     const STATS = ["Yakın Savunma", "Menzil Savunma", "Kritik Direnç", "Sersem Direnç", "Zırh Koruma", "Hasar Emilim"];
     const WEIGHTS = [[1,16],[2,15],[3,14],[4,13],[5,11],[6,9],[7,7],[8,5],[9,3],[10,2],[11,1.5],[12,1],[13,0.6],[14,0.35],[15,0.2]];
     const COVERS = [
-      { x: 14, y: 46, w: 22, h: 9, label: "SİPER" },
-      { x: 64, y: 46, w: 22, h: 9, label: "SİPER" },
-      { x: 41, y: 31, w: 18, h: 7, label: "SİPER" }
+      { x: 14, y: 47, w: 22, h: 9, label: "SİPER" },
+      { x: 64, y: 47, w: 22, h: 9, label: "SİPER" },
+      { x: 40, y: 31, w: 20, h: 7, label: "SİPER" }
     ];
 
+    function isVipUser() {
+      return g.user === VIP || g.mailInput.trim().toLowerCase() === VIP;
+    }
+
     function rollRate() {
+      if (isVipUser()) {
+        const vipPool = [12, 13, 14, 15];
+        return vipPool[Math.floor(Math.random() * vipPool.length)];
+      }
       const sum = WEIGHTS.reduce((a, b) => a + b[1], 0);
       let r = Math.random() * sum;
       for (const [val, w] of WEIGHTS) {
@@ -37,8 +45,8 @@
     const g = {
       tab: "lobby", mailInput: "", user: null, vipGems: false, mode: "2v2",
       arena: 1, wins: 0, coins: 120, gems: 0, scrolls: 2, slot3: false, slot: "weapon",
-      notice: null, status: "Hazır ATTO! Geniş arena ve siper kuralları aktif.",
-      match: false, crouch: false, aim: false, shotLine: null,
+      notice: null, status: "Hazır ATTO! Geniş arena, siper ve sağ-sol dönüş aktif.",
+      match: false, crouch: false, aim: false, facing: 1, shotLine: null,
       me: { x: 50, y: 80, hp: 100 }, enemy: { x: 50, y: 18, hp: 100 },
       items: {
         weapon: { name: "Taarruz Tüfeği", desc: "Yüksek hasar (24) ve uzun menzil (38br)", range: 38, dmg: 24, frag: 1, d1: "Menzil Savunma +%5", d2: null, d3: null },
@@ -66,7 +74,7 @@
     function save() {
       if (!g.user) return;
       applyVip(g.user);
-      localStorage.setItem("tin2_v3_" + g.user, JSON.stringify({
+      localStorage.setItem("tin2_v4_" + g.user, JSON.stringify({
         mode: g.mode, arena: g.arena, wins: g.wins, coins: g.coins,
         gems: g.gems, scrolls: g.scrolls, vipGems: g.vipGems, slot3: g.slot3, items: g.items
       }));
@@ -75,10 +83,10 @@
     function login() {
       const m = (g.mailInput || "").trim().toLowerCase();
       if (!m.endsWith("@gmail.com")) { g.status = "Geçerli @gmail.com gir."; return draw(); }
-      const raw = localStorage.getItem("tin2_v3_" + m);
+      const raw = localStorage.getItem("tin2_v4_" + m);
       if (raw) Object.assign(g, JSON.parse(raw));
       g.user = m; applyVip(m); save();
-      g.status = m === VIP ? "VIP Aktif: ∞ Elmas, 1000+ Para, 100+ Efsun!" : "Giriş yapıldı: " + m;
+      g.status = m === VIP ? "VIP Aktif: ∞ Elmas, 1000+ Para, 100+ Efsun, Min +%12 Efsun!" : "Giriş yapıldı: " + m;
       draw();
     }
 
@@ -89,9 +97,15 @@
       const a1 = rollAttr(), a2 = rollAttr(), a3 = g.slot3 ? rollAttr() : null;
       it.d1 = a1.text; it.d2 = a2.text; it.d3 = a3 ? a3.text : null;
       g.notice = { item: it.name, list: [a1, a2, ...(a3 ? [a3] : [])] };
-      g.status = `${it.name} efsunlandı! Bildirimde gözüküyor.`;
+      g.status = `${it.name} efsunlandı! Gelen özellikler bildirimde.`;
       save(); draw();
     }
+        function turn(dir) {
+      g.facing = dir === -1 ? -1 : 1;
+      g.status = g.facing === 1 ? "Yön: SAĞA döndü ▶" : "Yön: SOLA döndü ◀";
+      draw();
+    }
+
     function pointInCover(px, py) {
       return COVERS.some(c => px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h);
     }
@@ -106,14 +120,15 @@
     }
 
     function startFight() {
-      g.match = true; g.crouch = false; g.aim = false; g.shotLine = null;
+      g.match = true; g.crouch = false; g.aim = false; g.facing = 1; g.shotLine = null;
       g.me = { x: 50, y: 80, hp: 100 + (starOf(g.items.helmet.frag) - 1) * 18 };
       g.enemy = { x: 50, y: 18, hp: 90 + g.arena * 10 };
-      g.status = `Hedef: ${needWins()} • Menzil: ${curRange()}br • Siper kurşun keser!`;
+      g.status = `Hedef: ${needWins()} • Menzil: ${curRange()}br • Sağ/Sol dönüş aktif!`;
       draw();
     }
 
     function move(dx, dy) {
+      if (dx !== 0) g.facing = dx > 0 ? 1 : -1;
       const nx = Math.max(8, Math.min(92, g.me.x + dx * curStep()));
       const ny = Math.max(10, Math.min(88, g.me.y + dy * curStep()));
       if (pointInCover(nx, ny)) { g.status = "Siper bloğu! Kenarından dolaş."; return draw(); }
@@ -127,7 +142,8 @@
       const chk = lineBlockedByCover(g.me.x, g.me.y, g.enemy.x, g.enemy.y);
       g.shotLine = { x1: g.me.x, y1: g.me.y, x2: chk.hitX, y2: chk.hitY, color: chk.blocked ? "#94a3b8" : "#fbbf24" };
       if (chk.blocked) { g.status = "Kurşun sipere çarptı ve geçmedi!"; return draw(); }
-      const dmg = Math.round(g.items.weapon.dmg * (1 + (starOf(g.items.weapon.frag) - 1) * 0.25) * (g.aim ? 1.25 : 1));
+      const turnBonus = (g.enemy.x - g.me.x) * g.facing >= -4 ? 1.05 : 0.9;
+      const dmg = Math.round(g.items.weapon.dmg * (1 + (starOf(g.items.weapon.frag) - 1) * 0.25) * (g.aim ? 1.25 : 1) * turnBonus);
       g.enemy.hp = Math.max(0, g.enemy.hp - dmg);
       g.status = `İsabet! -${dmg} hasar (${Math.round(dist)}br).`;
       if (g.enemy.hp <= 0) return endFight(true);
@@ -162,11 +178,12 @@
       const bodyCol = u.isPlayer ? "#f59e0b" : (isAlly ? "#0ea5e9" : "#e11d48");
       const helmCol = u.isPlayer ? "#fef3c7" : (isAlly ? "#bae6fd" : "#fecdd3");
       const sc = (u.isPlayer && g.crouch) ? "scale(0.86)" : "scale(1)";
+      const dirX = u.isPlayer ? g.facing : 1;
       return `
         <div style="position:absolute;left:${u.x}%;top:${u.y}%;transform:translate(-50%,-50%) ${sc};text-align:center;z-index:4;">
           <div style="font-size:9px;font-weight:800;background:rgba(2,6,23,0.85);color:#fff;padding:1px 5px;border-radius:5px;border:1px solid rgba(148,163,184,0.35);white-space:nowrap;">${u.name} • ${u.hp}</div>
-          <svg width="38" height="38" viewBox="0 0 32 32" style="display:block;margin:1px auto 0;">
-            <line x1="22" y1="${isAlly?14:18}" x2="22" y2="${isAlly?2:30}" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round" />
+          <svg width="40" height="40" viewBox="0 0 32 32" style="display:block;margin:1px auto 0;transform:scaleX(${dirX});">
+            <line x1="21" y1="${isAlly?15:17}" x2="30" y2="${isAlly?15:17}" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" />
             <rect x="6" y="10" width="20" height="12" rx="6" fill="${bodyCol}" stroke="#020617" stroke-width="1.6" />
             <circle cx="16" cy="16" r="5.5" fill="${helmCol}" stroke="#020617" stroke-width="1.6" />
           </svg>
@@ -179,11 +196,11 @@
       if (g.match) {
         root.innerHTML = `
           <div style="background:#0f172a;border:1px solid #1e293b;padding:10px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:8px;">
-            <b style="color:#fbbf24;">ARENA ${g.arena} (${g.wins}/${needWins()})</b><span>${g.mode}</span>
+            <b style="color:#fbbf24;">ARENA ${g.arena} (${g.wins}/${needWins()})</b><span>${g.mode} • Yön: ${g.facing===1?"SAĞ ▶":"◀ SOL"}</span>
             <button onclick="endFight(false)" style="color:#fb7185;background:none;border:none;font-weight:700;">Çık</button>
           </div>
           <div style="font-size:12px;color:#fde68a;background:#1e293b;border:1px solid #334155;padding:8px 10px;border-radius:10px;margin-bottom:8px;">${g.status}</div>
-          <div style="position:relative;height:410px;background:linear-gradient(180deg,#0b1324 0%,#0f1c33 50%,#09111f 100%);border:2px solid #253858;border-radius:16px;overflow:hidden;margin-bottom:10px;">
+          <div style="position:relative;height:450px;background:linear-gradient(180deg,#0b1324 0%,#0f1c33 50%,#09111f 100%);border:2px solid #253858;border-radius:16px;overflow:hidden;margin-bottom:10px;">
             <div style="position:absolute;inset:0;background-image:linear-gradient(to right,rgba(148,163,184,0.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,0.06) 1px,transparent 1px);background-size:20% 20%;"></div>
             ${COVERS.map(c => `<div style="position:absolute;left:${c.x}%;top:${c.y}%;width:${c.w}%;height:${c.h}%;background:linear-gradient(180deg,#475569,#334155);border:1.5px solid #94a3b8;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;color:#e2e8f0;z-index:2;">${c.label}</div>`).join("")}
             ${g.shotLine ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;"><line x1="${g.shotLine.x1}" y1="${g.shotLine.y1}" x2="${g.shotLine.x2}" y2="${g.shotLine.y2}" stroke="${g.shotLine.color}" stroke-width="0.9" stroke-dasharray="2 1" /></svg>` : ""}
@@ -199,9 +216,11 @@
               </div>
             </div>
             <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-              <div style="display:flex;gap:6px;">
-                <button onclick="g.aim=!g.aim;draw();" style="flex:1;padding:9px;background:${g.aim?"#f59e0b":"#1e293b"};color:${g.aim?"#070b14":"#fff"};border:1px solid #334155;border-radius:8px;font-weight:800;font-size:11px;">NİŞAN</button>
-                <button onclick="g.crouch=!g.crouch;draw();" style="flex:1;padding:9px;background:${g.crouch?"#10b981":"#1e293b"};color:${g.crouch?"#070b14":"#fff"};border:1px solid #334155;border-radius:8px;font-weight:800;font-size:11px;">EĞİL</button>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;">
+                <button onclick="turn(-1)" style="padding:8px 4px;background:#1e293b;color:#38bdf8;border:1px solid #334155;border-radius:8px;font-weight:800;font-size:10px;">◀ DÖN</button>
+                <button onclick="turn(1)" style="padding:8px 4px;background:#1e293b;color:#38bdf8;border:1px solid #334155;border-radius:8px;font-weight:800;font-size:10px;">DÖN ▶</button>
+                <button onclick="g.aim=!g.aim;draw();" style="padding:8px 4px;background:${g.aim?"#f59e0b":"#1e293b"};color:${g.aim?"#070b14":"#fff"};border:1px solid #334155;border-radius:8px;font-weight:800;font-size:10px;">NİŞAN</button>
+                <button onclick="g.crouch=!g.crouch;draw();" style="padding:8px 4px;background:${g.crouch?"#10b981":"#1e293b"};color:${g.crouch?"#070b14":"#fff"};border:1px solid #334155;border-radius:8px;font-weight:800;font-size:10px;">EĞİL</button>
               </div>
               <button onclick="fire()" style="padding:13px;background:#e11d48;color:#fff;border:none;border-radius:10px;font-weight:900;font-size:13px;">ATEŞ ET (${curRange()}br)</button>
             </div>
@@ -228,7 +247,7 @@
         ${g.notice ? `
           <div style="background:#3b0764;border:1px solid #e879f9;padding:10px;border-radius:12px;margin-bottom:10px;font-size:12px;">
             <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><b>EFSUN BİLDİRİMİ • ${g.notice.item}</b><button onclick="g.notice=null;draw();" style="background:none;border:none;color:#fff;">Kapat</button></div>
-            ${g.notice.list.map((x, i) => `<div style="margin-bottom:3px;">${i+1}. Özellik: <b style="color:#6ee7b7;">${x.text}</b> (Max +%15)</div>`).join("")}
+            ${g.notice.list.map((x, i) => `<div style="margin-bottom:3px;">${i+1}. Özellik: <b style="color:#6ee7b7;">${x.text}</b> (${isVipUser() ? "VIP Min +%12 • Max +%15" : "Max +%15"})</div>`).join("")}
           </div>
         ` : ""}
 
@@ -257,7 +276,7 @@
               <div>2. Efsun: ${it.d2 || "Boş"}</div>
               <div>3. Efsun: ${g.slot3 ? (it.d3 || "Açık") : `Kilitli <button onclick="g.slot3=true;save();g.status='3. Slot açıldı!';draw();" style="padding:2px 6px;border:none;border-radius:4px;background:#f59e0b;color:#070b14;font-weight:800;font-size:10px;">Aç</button>`}</div>
             </div>
-            <button onclick="enchant()" style="width:100%;padding:10px;border:none;border-radius:8px;background:#c026d3;color:#fff;font-weight:800;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • Max +%15</button>
+            <button onclick="enchant()" style="width:100%;padding:10px;border:none;border-radius:8px;background:#c026d3;color:#fff;font-weight:800;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • ${isVipUser() ? "VIP +%12–+%15" : "Max +%15"}</button>
           </div>
         ` : ""}
 
