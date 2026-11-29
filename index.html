@@ -5,13 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TiN 2</title>
 </head>
-<body style="background:#070b14;color:#f1f5f9;font-family:sans-serif;margin:0;padding:12px;">
-  <div id="app" style="max-width:440px;margin:0 auto;"></div>
+<body style="background:#060a13;color:#f1f5f9;font-family:sans-serif;margin:0;padding:10px;">
+  <div id="app" style="max-width:460px;margin:0 auto;"></div>
 
   <script>
     const VIP = "acaratakan2000@gmail.com";
     const STATS = ["Yakın Savunma", "Menzil Savunma", "Kritik Direnç", "Sersem Direnç", "Zırh Koruma", "Hasar Emilim"];
     const WEIGHTS = [[1,16],[2,15],[3,14],[4,13],[5,11],[6,9],[7,7],[8,5],[9,3],[10,2],[11,1.5],[12,1],[13,0.6],[14,0.35],[15,0.2]];
+
+    // Siper dikdörtgenleri (yüzdelik koordinatlar: x, y, w, h)
+    const COVERS = [
+      { x: 14, y: 46, w: 22, h: 9, label: "SİPER" },
+      { x: 64, y: 46, w: 22, h: 9, label: "SİPER" },
+      { x: 41, y: 31, w: 18, h: 7, label: "SİPER" }
+    ];
 
     function rollRate() {
       const sum = WEIGHTS.reduce((a, b) => a + b[1], 0);
@@ -43,23 +50,75 @@
       slot3: false,
       slot: "weapon",
       notice: null,
-      status: "Hazır ATTO! Giriş yap veya arenaya gir.",
+      status: "Hazır ATTO! Geniş arena ve siper kuralları aktif.",
       match: false,
       crouch: false,
       aim: false,
-      me: { x: 50, y: 76, hp: 100 },
-      enemy: { x: 50, y: 32, hp: 100 },
+      shotLine: null,
+      me: { x: 50, y: 80, hp: 100 },
+      enemy: { x: 50, y: 20, hp: 100 },
       items: {
-        weapon: { name: "Taarruz Tüfeği", range: 36, frag: 1, d1: "Menzil Savunma +%5", d2: null, d3: null },
-        helmet: { name: "Taktiksel Kask", range: 32, frag: 0, d1: "Kritik Direnç +%6", d2: null, d3: null },
-        belt: { name: "Savaş Kemeri", range: 32, frag: 0, d1: null, d2: null, d3: null },
-        boots: { name: "Çevik Bot", range: 34, frag: 0, d1: null, d2: null, d3: null }
+        weapon: {
+          name: "Taarruz Tüfeği",
+          desc: "Yüksek atış hasarı (24) ve uzun menzil (38br)",
+          range: 38,
+          dmg: 24,
+          frag: 1,
+          d1: "Menzil Savunma +%5",
+          d2: null,
+          d3: null
+        },
+        helmet: {
+          name: "Taktiksel Kask",
+          desc: "+18 Can/Seviye ve +%4 Hasar Direnci/Seviye",
+          range: 32,
+          dmg: 0,
+          frag: 0,
+          d1: "Kritik Direnç +%6",
+          d2: null,
+          d3: null
+        },
+        belt: {
+          name: "Savaş Kemeri",
+          desc: "Eğilince ek siper koruması ve darbe direnci",
+          range: 32,
+          dmg: 0,
+          frag: 0,
+          d1: null,
+          d2: null,
+          d3: null
+        },
+        boots: {
+          name: "Çevik Bot",
+          desc: "Arenada daha hızlı adım ve çevik manevra",
+          range: 34,
+          dmg: 0,
+          frag: 0,
+          d1: null,
+          d2: null,
+          d3: null
+        }
       }
     };
 
-    function needWins() { return g.arena === 1 ? 25 : 15; }
-    function starOf(f) { return f >= 8 ? 4 : f >= 4 ? 3 : f >= 2 ? 2 : 1; }
-    function curRange() { return g.items.weapon.range + (starOf(g.items.weapon.frag) - 1) * 3 + (g.aim ? 12 : 0); }
+    // Arena 1 = 10 galibiyet; sonraki her arenada +5 (15, 20, 25...)
+    function needWins(a = g.arena) {
+      return 10 + (a - 1) * 5;
+    }
+
+    function starOf(f) {
+      return f >= 8 ? 4 : f >= 4 ? 3 : f >= 2 ? 2 : 1;
+    }
+
+    function curRange() {
+      return g.items.weapon.range + (starOf(g.items.weapon.frag) - 1) * 3 + (g.aim ? 12 : 0);
+    }
+
+    function curStep() {
+      const bootBonus = (starOf(g.items.boots.frag) - 1) * 1.2;
+      const base = 7.5 + bootBonus;
+      return g.crouch ? Math.max(4, base * 0.6) : base;
+    }
 
     function applyVip(m) {
       if (m === VIP) {
@@ -73,7 +132,7 @@
     function save() {
       if (!g.user) return;
       applyVip(g.user);
-      localStorage.setItem("tin2_v2_" + g.user, JSON.stringify({
+      localStorage.setItem("tin2_v3_" + g.user, JSON.stringify({
         mode: g.mode, arena: g.arena, wins: g.wins, coins: g.coins,
         gems: g.gems, scrolls: g.scrolls, vipGems: g.vipGems, slot3: g.slot3, items: g.items
       }));
@@ -82,7 +141,7 @@
     function login() {
       const m = (g.mailInput || "").trim().toLowerCase();
       if (!m.endsWith("@gmail.com")) { g.status = "Geçerli @gmail.com gir."; return draw(); }
-      const raw = localStorage.getItem("tin2_v2_" + m);
+      const raw = localStorage.getItem("tin2_v3_" + m);
       if (raw) Object.assign(g, JSON.parse(raw));
       g.user = m;
       applyVip(m);
@@ -102,25 +161,51 @@
       it.d2 = a2.text;
       it.d3 = a3 ? a3.text : null;
       g.notice = { item: it.name, list: [a1, a2, ...(a3 ? [a3] : [])] };
-      g.status = `${it.name} efsunlandı! Bildirime bak.`;
+      g.status = `${it.name} efsunlandı! Gelen özellikler bildirimde.`;
       save();
       draw();
+    }
+
+    function pointInCover(px, py) {
+      return COVERS.some(c => px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h);
+    }
+
+    // Çizgi üzerinde siper kesişmesini kontrol eder
+    function lineBlockedByCover(x1, y1, x2, y2) {
+      const steps = 28;
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const px = x1 + (x2 - x1) * t;
+        const py = y1 + (y2 - y1) * t;
+        if (pointInCover(px, py)) {
+          return { blocked: true, hitX: px, hitY: py };
+        }
+      }
+      return { blocked: false, hitX: x2, hitY: y2 };
     }
 
     function startFight() {
       g.match = true;
       g.crouch = false;
       g.aim = false;
-      g.me = { x: 50, y: 76, hp: 100 + (starOf(g.items.helmet.frag) - 1) * 15 };
-      g.enemy = { x: 50, y: 34, hp: 90 + g.arena * 10 };
-      g.status = `Menzil: ${curRange()}br • Rakibe yaklaş ve ateş et!`;
+      g.shotLine = null;
+      const helmStar = starOf(g.items.helmet.frag);
+      g.me = { x: 50, y: 80, hp: 100 + (helmStar - 1) * 18 };
+      g.enemy = { x: 50, y: 18, hp: 90 + g.arena * 10 };
+      g.status = `Hedef: ${needWins()} galibiyet • Menzil: ${curRange()}br • Siper kurşun keser!`;
       draw();
     }
 
     function move(dx, dy) {
-      const step = g.crouch ? 4 : 7;
-      g.me.x = Math.max(10, Math.min(90, g.me.x + dx * step));
-      g.me.y = Math.max(15, Math.min(85, g.me.y + dy * step));
+      const step = curStep();
+      const nx = Math.max(8, Math.min(92, g.me.x + dx * step));
+      const ny = Math.max(10, Math.min(88, g.me.y + dy * step));
+      if (pointInCover(nx, ny)) {
+        g.status = "Siper bloğu! Kenarından dolaş veya eğil.";
+        return draw();
+      }
+      g.me.x = nx;
+      g.me.y = ny;
       draw();
     }
 
@@ -131,66 +216,126 @@
         g.status = `Menzil dışı (${Math.round(dist)}/${maxR}br)! Yaklaş veya NİŞAN al.`;
         return draw();
       }
-      const dmg = Math.round(22 * (1 + (starOf(g.items.weapon.frag) - 1) * 0.25) * (g.aim ? 1.25 : 1));
+
+      const check = lineBlockedByCover(g.me.x, g.me.y, g.enemy.x, g.enemy.y);
+      g.shotLine = {
+        x1: g.me.x, y1: g.me.y,
+        x2: check.hitX, y2: check.hitY,
+        color: check.blocked ? "#94a3b8" : "#fbbf24"
+      };
+
+      if (check.blocked) {
+        g.status = "Kurşun beton sipere çarptı ve geçmedi! Açını değiştir.";
+        return draw();
+      }
+
+      const wStar = starOf(g.items.weapon.frag);
+      const dmg = Math.round(g.items.weapon.dmg * (1 + (wStar - 1) * 0.25) * (g.aim ? 1.25 : 1));
       g.enemy.hp = Math.max(0, g.enemy.hp - dmg);
-      g.status = `İsabet! -${dmg} hasar (${Math.round(dist)}br).`;
+      g.status = `İsabet! Rakibe -${dmg} hasar (${Math.round(dist)}br).`;
       if (g.enemy.hp <= 0) return endFight(true);
 
-      const eDmg = Math.max(5, Math.round(12 * (g.crouch ? 0.6 : 1)));
-      g.me.hp = Math.max(0, g.me.hp - eDmg);
-      g.status += ` Rakip -${eDmg} vurdu.`;
-      if (g.me.hp <= 0) return endFight(false);
+      // Rakip karşı atışı
+      const eCheck = lineBlockedByCover(g.enemy.x, g.enemy.y, g.me.x, g.me.y);
+      if (eCheck.blocked) {
+        g.status += " Rakibin kurşunu sipere takıldı!";
+      } else {
+        const helmRed = (starOf(g.items.helmet.frag) - 1) * 0.04;
+        const beltRed = (starOf(g.items.belt.frag) - 1) * 0.05 + (g.crouch ? 0.42 : 0);
+        const totalRed = Math.min(0.75, helmRed + beltRed);
+        const eDmg = Math.max(3, Math.round((10 + g.arena * 2) * (1 - totalRed)));
+        g.me.hp = Math.max(0, g.me.hp - eDmg);
+        g.status += ` Rakip -${eDmg} vurdu.`;
+        if (g.me.hp <= 0) return endFight(false);
+      }
       draw();
     }
 
     function endFight(win) {
       g.match = false;
+      g.shotLine = null;
       if (win) {
         g.wins += 1;
         const gain = Math.round((20 + (g.arena - 1) * 15) * (g.mode === "3v3" ? 1.15 : 1));
         g.coins += gain;
         if (Math.random() < 0.25) g.scrolls += 1;
-        if (g.wins >= needWins()) { g.arena += 1; g.wins = 0; }
-        g.status = `KAZANDIN! +${gain} Para`;
+        if (g.wins >= needWins()) {
+          g.arena += 1;
+          g.wins = 0;
+          g.status = `TEBRİKLER! Arena ${g.arena}'e yükseldin! Yeni hedef: ${needWins()} galibiyet.`;
+        } else {
+          g.status = `KAZANDIN! +${gain} Para (${g.wins}/${needWins()})`;
+        }
       } else {
         g.wins = Math.max(0, g.wins - 1);
-        g.status = "KAYBETTİN! Galibiyet -1 düştü.";
+        g.status = `KAYBETTİN! Galibiyet -1 düştü (${g.wins}/${needWins()}).`;
       }
       save();
       draw();
+    }
+
+    function drawFighter(u, isAlly) {
+      const bodyCol = u.isPlayer ? "#f59e0b" : (isAlly ? "#0ea5e9" : "#e11d48");
+      const helmCol = u.isPlayer ? "#fef3c7" : (isAlly ? "#bae6fd" : "#fecdd3");
+      const sc = (u.isPlayer && g.crouch) ? "scale(0.86)" : "scale(1)";
+      const gunY1 = isAlly ? 14 : 18;
+      const gunY2 = isAlly ? 2 : 30;
+      return `
+        <div style="position:absolute;left:${u.x}%;top:${u.y}%;transform:translate(-50%,-50%) ${sc};text-align:center;z-index:4;">
+          <div style="font-size:9px;font-weight:800;background:rgba(2,6,23,0.85);color:#fff;padding:1px 5px;border-radius:5px;border:1px solid rgba(148,163,184,0.35);white-space:nowrap;">${u.name} • ${u.hp}</div>
+          <svg width="38" height="38" viewBox="0 0 32 32" style="display:block;margin:1px auto 0;">
+            <line x1="22" y1="${gunY1}" x2="22" y2="${gunY2}" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round" />
+            <rect x="6" y="10" width="20" height="12" rx="6" fill="${bodyCol}" stroke="#020617" stroke-width="1.6" />
+            <circle cx="16" cy="16" r="5.5" fill="${helmCol}" stroke="#020617" stroke-width="1.6" />
+          </svg>
+        </div>
+      `;
     }
 
     function draw() {
       const root = document.getElementById("app");
       if (g.match) {
         root.innerHTML = `
-          <div style="background:#0f172a;padding:10px;border-radius:10px;display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;">
-            <b>ARENA ${g.arena} (${g.mode})</b>
-            <span>Canın: ${g.me.hp} | Rakip: ${g.enemy.hp}</span>
-            <button onclick="endFight(false)" style="color:#fb7185;background:none;border:none;">Çık</button>
+          <div style="background:#0f172a;border:1px solid #1e293b;padding:10px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:8px;">
+            <b style="color:#fbbf24;">ARENA ${g.arena} (${g.wins}/${needWins()})</b>
+            <span>${g.mode}</span>
+            <button onclick="endFight(false)" style="color:#fb7185;background:none;border:none;font-weight:700;">Çık</button>
           </div>
-          <div style="font-size:12px;background:#1e293b;padding:8px;border-radius:8px;margin-bottom:8px;">${g.status}</div>
-          <div style="position:relative;height:300px;background:#111827;border:1px solid #334155;border-radius:12px;margin-bottom:10px;">
-            <div style="position:absolute;left:20%;top:50%;width:60px;height:18px;background:#475569;font-size:9px;display:flex;align-items:center;justify-content:center;border-radius:4px;">SİPER</div>
-            <div style="position:absolute;right:20%;top:50%;width:60px;height:18px;background:#475569;font-size:9px;display:flex;align-items:center;justify-content:center;border-radius:4px;">SİPER</div>
-            <div style="position:absolute;left:${g.enemy.x}%;top:${g.enemy.y}%;transform:translate(-50%,-50%);background:#e11d48;color:#fff;padding:6px 8px;border-radius:8px;font-size:11px;font-weight:bold;">RAKİP (${g.enemy.hp})</div>
-            <div style="position:absolute;left:${g.me.x}%;top:${g.me.y}%;transform:translate(-50%,-50%) scale(${g.crouch?0.88:1});background:#f59e0b;color:#070b14;padding:6px 8px;border-radius:8px;font-size:11px;font-weight:bold;">SEN (${g.me.hp})</div>
+          <div style="font-size:12px;color:#fde68a;background:#1e293b;border:1px solid #334155;padding:8px 10px;border-radius:10px;margin-bottom:8px;">${g.status}</div>
+
+          <div style="position:relative;height:410px;background:linear-gradient(180deg,#0b1324 0%,#0f1c33 50%,#09111f 100%);border:2px solid #253858;border-radius:16px;overflow:hidden;margin-bottom:10px;">
+            <div style="position:absolute;inset:0;background-image:linear-gradient(to right,rgba(148,163,184,0.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,0.06) 1px,transparent 1px);background-size:20% 20%;"></div>
+            <div style="position:absolute;left:12%;right:12%;top:49%;height:1px;border-top:1px dashed rgba(251,191,36,0.22);"></div>
+
+            ${COVERS.map(c => `
+              <div style="position:absolute;left:${c.x}%;top:${c.y}%;width:${c.w}%;height:${c.h}%;background:linear-gradient(180deg,#475569,#334155);border:1.5px solid #94a3b8;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;color:#e2e8f0;box-shadow:0 4px 10px rgba(0,0,0,0.45);z-index:2;">${c.label}</div>
+            `).join("")}
+
+            ${g.shotLine ? `
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;">
+                <line x1="${g.shotLine.x1}" y1="${g.shotLine.y1}" x2="${g.shotLine.x2}" y2="${g.shotLine.y2}" stroke="${g.shotLine.color}" stroke-width="0.9" stroke-dasharray="2 1" />
+              </svg>
+            ` : ""}
+
+            ${drawFighter(g.enemy, false)}
+            ${drawFighter(g.me, true)}
           </div>
+
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
             <div>
-              <div style="text-align:center;"><button onclick="move(0,-1)" style="width:40px;height:34px;background:#1e293b;color:#fff;border:none;border-radius:6px;">▲</button></div>
-              <div>
-                <button onclick="move(-1,0)" style="width:40px;height:34px;background:#1e293b;color:#fff;border:none;border-radius:6px;">◀</button>
-                <button onclick="move(0,1)" style="width:40px;height:34px;background:#1e293b;color:#fff;border:none;border-radius:6px;">▼</button>
-                <button onclick="move(1,0)" style="width:40px;height:34px;background:#1e293b;color:#fff;border:none;border-radius:6px;">▶</button>
+              <div style="text-align:center;"><button onclick="move(0,-1)" style="width:42px;height:36px;background:#1e293b;color:#fff;border:1px solid #334155;border-radius:8px;font-weight:700;">▲</button></div>
+              <div style="margin-top:4px;">
+                <button onclick="move(-1,0)" style="width:42px;height:36px;background:#1e293b;color:#fff;border:1px solid #334155;border-radius:8px;font-weight:700;">◀</button>
+                <button onclick="move(0,1)" style="width:42px;height:36px;background:#1e293b;color:#fff;border:1px solid #334155;border-radius:8px;font-weight:700;">▼</button>
+                <button onclick="move(1,0)" style="width:42px;height:36px;background:#1e293b;color:#fff;border:1px solid #334155;border-radius:8px;font-weight:700;">▶</button>
               </div>
             </div>
             <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
               <div style="display:flex;gap:6px;">
-                <button onclick="g.aim=!g.aim;draw();" style="flex:1;padding:8px;background:${g.aim?"#f59e0b":"#1e293b"};color:${g.aim?"#070b14":"#fff"};border:none;border-radius:8px;font-weight:bold;font-size:11px;">NİŞAN</button>
-                <button onclick="g.crouch=!g.crouch;draw();" style="flex:1;padding:8px;background:${g.crouch?"#10b981":"#1e293b"};color:${g.crouch?"#070b14":"#fff"};border:none;border-radius:8px;font-weight:bold;font-size:11px;">EĞİL</button>
+                <button onclick="g.aim=!g.aim;draw();" style="flex:1;padding:9px;background:${g.aim?"#f59e0b":"#1e293b"};color:${g.aim?"#070b14":"#fff"};border:1px solid #334155;border-radius:8px;font-weight:800;font-size:11px;">NİŞAN</button>
+                <button onclick="g.crouch=!g.crouch;draw();" style="flex:1;padding:9px;background:${g.crouch?"#10b981":"#1e293b"};color:${g.crouch?"#070b14":"#fff"};border:1px solid #334155;border-radius:8px;font-weight:800;font-size:11px;">EĞİL</button>
               </div>
-              <button onclick="fire()" style="padding:12px;background:#e11d48;color:#fff;border:none;border-radius:10px;font-weight:bold;">ATEŞ ET (${curRange()}br)</button>
+              <button onclick="fire()" style="padding:13px;background:#e11d48;color:#fff;border:none;border-radius:10px;font-weight:900;font-size:13px;">ATEŞ ET (${curRange()}br)</button>
             </div>
           </div>
         `;
@@ -201,14 +346,14 @@
       const gemView = g.vipGems ? "∞" : g.gems;
 
       root.innerHTML = `
-        <div style="background:#0f172a;padding:12px;border-radius:12px;margin-bottom:10px;">
+        <div style="background:#0f172a;border:1px solid #1e293b;padding:12px;border-radius:14px;margin-bottom:10px;">
           <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
-            <b style="color:#fbbf24;">TiN 2</b>
-            <span style="font-size:12px;">Arena ${g.arena} (${g.wins}/${needWins()})</span>
+            <b style="color:#fbbf24;font-size:16px;">TiN 2</b>
+            <span style="font-size:12px;color:#cbd5e1;">Arena ${g.arena} (${g.wins}/${needWins()})</span>
           </div>
           <div style="display:flex;gap:6px;margin-bottom:8px;">
-            <input value="${g.mailInput}" oninput="g.mailInput=this.value" placeholder="Gmail gir" style="flex:1;padding:7px;border-radius:8px;border:1px solid #334155;background:#070b14;color:#fff;font-size:12px;" />
-            <button onclick="login()" style="padding:7px 12px;border-radius:8px;border:none;background:#fff;color:#070b14;font-weight:bold;font-size:12px;">Giriş</button>
+            <input value="${g.mailInput}" oninput="g.mailInput=this.value" placeholder="Gmail gir" style="flex:1;padding:7px 9px;border-radius:8px;border:1px solid #334155;background:#070b14;color:#fff;font-size:12px;" />
+            <button onclick="login()" style="padding:7px 12px;border-radius:8px;border:none;background:#fff;color:#070b14;font-weight:800;font-size:12px;">Giriş</button>
           </div>
           <div style="display:flex;justify-content:space-between;font-size:12px;background:#070b14;padding:8px;border-radius:8px;margin-bottom:8px;">
             <span>Para: <b style="color:#fbbf24;">${g.coins}</b></span>
@@ -229,56 +374,42 @@
         ` : ""}
 
         ${g.tab === "lobby" ? `
-          <div style="background:#0f172a;padding:12px;border-radius:12px;margin-bottom:10px;">
-            <div style="font-weight:bold;margin-bottom:8px;">Mod: ${g.mode} • Menzil: ${curRange()}br</div>
+          <div style="background:#0f172a;border:1px solid #1e293b;padding:14px;border-radius:14px;margin-bottom:10px;">
+            <div style="font-weight:800;margin-bottom:4px;">Mod: ${g.mode} • Hedef: ${needWins()} Galibiyet</div>
+            <div style="font-size:11px;color:#94a3b8;margin-bottom:10px;">Silah Menzili: ${curRange()}br • 1. Arena 10, sonraki her arena +5 galibiyet</div>
             <div style="display:flex;gap:8px;margin-bottom:10px;">
-              <button onclick="g.mode='2v2';save();draw();" style="flex:1;padding:9px;border:none;border-radius:8px;font-weight:bold;background:${g.mode==="2v2"?"#f59e0b":"#1e293b"};color:${g.mode==="2v2"?"#070b14":"#fff"};">2v2</button>
-              <button onclick="g.mode='3v3';save();draw();" style="flex:1;padding:9px;border:none;border-radius:8px;font-weight:bold;background:${g.mode==="3v3"?"#f59e0b":"#1e293b"};color:${g.mode==="3v3"?"#070b14":"#fff"};">3v3</button>
+              <button onclick="g.mode='2v2';save();draw();" style="flex:1;padding:9px;border:none;border-radius:8px;font-weight:800;background:${g.mode==="2v2"?"#f59e0b":"#1e293b"};color:${g.mode==="2v2"?"#070b14":"#fff"};">2v2</button>
+              <button onclick="g.mode='3v3';save();draw();" style="flex:1;padding:9px;border:none;border-radius:8px;font-weight:800;background:${g.mode==="3v3"?"#f59e0b":"#1e293b"};color:${g.mode==="3v3"?"#070b14":"#fff"};">3v3</button>
             </div>
-            <button onclick="startFight()" style="width:100%;padding:12px;border:none;border-radius:10px;background:#10b981;color:#070b14;font-weight:bold;">ARENAYA GİR</button>
+            <button onclick="startFight()" style="width:100%;padding:12px;border:none;border-radius:10px;background:#10b981;color:#070b14;font-weight:900;">ARENAYA GİR</button>
           </div>
         ` : ""}
 
         ${g.tab === "eq" ? `
-          <div style="background:#0f172a;padding:12px;border-radius:12px;margin-bottom:10px;">
+          <div style="background:#0f172a;border:1px solid #1e293b;padding:12px;border-radius:14px;margin-bottom:10px;">
             <div style="display:flex;gap:4px;margin-bottom:8px;">
               ${[["weapon","Silah"],["helmet","Kask"],["belt","Kemer"],["boots","Bot"]].map(([k,l]) => `
-                <button onclick="g.slot='${k}';draw();" style="flex:1;padding:7px;border:none;border-radius:6px;font-size:11px;font-weight:bold;background:${g.slot===k?"#f59e0b":"#1e293b"};color:${g.slot===k?"#070b14":"#fff"};">${l}</button>
+                <button onclick="g.slot='${k}';draw();" style="flex:1;padding:7px;border:none;border-radius:6px;font-size:11px;font-weight:800;background:${g.slot===k?"#f59e0b":"#1e293b"};color:${g.slot===k?"#070b14":"#fff"};">${l}</button>
               `).join("")}
             </div>
-            <div style="font-weight:bold;font-size:13px;margin-bottom:6px;">${it.name} • Lv ${starOf(it.frag)}/4 (${it.frag}/8 Parça)</div>
-            <button onclick="if(g.coins<30){g.status='30 Para lazım';return draw();}g.coins-=30;it.frag=Math.min(8,it.frag+1);save();g.status='Parça eklendi';draw();" style="width:100%;padding:8px;border:none;border-radius:8px;background:#1e293b;color:#fbbf24;font-weight:bold;font-size:12px;margin-bottom:8px;">Parça Ekle (30 Para)</button>
+            <div style="font-weight:800;font-size:13px;">${it.name} • Lv ${starOf(it.frag)}/4 (${it.frag}/8 Parça)</div>
+            <div style="font-size:11px;color:#94a3b8;margin-bottom:8px;">${it.desc}</div>
+            <button onclick="if(g.coins<30){g.status='30 Para lazım';return draw();}g.coins-=30;it.frag=Math.min(8,it.frag+1);save();g.status='Parça eklendi';draw();" style="width:100%;padding:8px;border:none;border-radius:8px;background:#1e293b;color:#fbbf24;font-weight:800;font-size:12px;margin-bottom:8px;">Parça Ekle (30 Para)</button>
             <div style="font-size:12px;margin-bottom:8px;">
               <div>1. Efsun: ${it.d1 || "Boş"}</div>
               <div>2. Efsun: ${it.d2 || "Boş"}</div>
-              <div>3. Efsun: ${g.slot3 ? (it.d3 || "Açık") : `Kilitli <button onclick="g.slot3=true;save();g.status='3. Slot açıldı!';draw();" style="padding:2px 6px;border:none;border-radius:4px;background:#f59e0b;color:#070b14;font-weight:bold;font-size:10px;">Aç</button>`}</div>
+              <div>3. Efsun: ${g.slot3 ? (it.d3 || "Açık") : `Kilitli <button onclick="g.slot3=true;save();g.status='3. Slot açıldı!';draw();" style="padding:2px 6px;border:none;border-radius:4px;background:#f59e0b;color:#070b14;font-weight:800;font-size:10px;">Aç</button>`}</div>
             </div>
-            <button onclick="enchant()" style="width:100%;padding:10px;border:none;border-radius:8px;background:#c026d3;color:#fff;font-weight:bold;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • Max +%15</button>
+            <button onclick="enchant()" style="width:100%;padding:10px;border:none;border-radius:8px;background:#c026d3;color:#fff;font-weight:800;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • Max +%15</button>
           </div>
         ` : ""}
 
         ${g.tab === "shop" ? `
-          <div style="background:#0f172a;padding:12px;border-radius:12px;margin-bottom:10px;font-size:12px;">
+          <div style="background:#0f172a;border:1px solid #1e293b;padding:12px;border-radius:14px;margin-bottom:10px;font-size:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <span>3. Arena Özel Silah (150 Para + 2 Elmas)</span>
-              <button onclick="if(g.arena<3||g.coins<150||(!g.vipGems&&g.gems<2)){g.status='Şartlar eksik';return draw();}g.coins-=150;if(!g.vipGems)g.gems-=2;save();g.status='Silah alındı!';draw();" style="padding:6px 10px;border:none;border-radius:6px;background:#38bdf8;color:#070b14;font-weight:bold;">Al</button>
+              <button onclick="if(g.arena<3||g.coins<150||(!g.vipGems&&g.gems<2)){g.status='Şartlar eksik';return draw();}g.coins-=150;if(!g.vipGems)g.gems-=2;save();g.status='Silah alındı!';draw();" style="padding:6px 10px;border:none;border-radius:6px;background:#38bdf8;color:#070b14;font-weight:800;">Al</button>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span>Güçlü Silah +4 Parça</span>
-              <button onclick="g.items.weapon.frag=Math.min(8,g.items.weapon.frag+4);save();g.status='+4 Parça eklendi!';draw();" style="padding:6px 10px;border:none;border-radius:6px;background:#f59e0b;color:#070b14;font-weight:bold;">Al</button>
-            </div>
-          </div>
-        ` : ""}
-
-        <div style="display:flex;gap:6px;background:#0f172a;padding:6px;border-radius:10px;">
-          ${[["lobby","Lobi"],["eq","Efsun"],["shop","Mağaza"]].map(([k,l]) => `
-            <button onclick="g.tab='${k}';draw();" style="flex:1;padding:8px;border:none;border-radius:8px;font-weight:bold;font-size:12px;background:${g.tab===k?"#f59e0b":"#1e293b"};color:${g.tab===k?"#070b14":"#fff"};">${l}</button>
-          `).join("")}
-        </div>
-      `;
-    }
-
-    draw();
-  </script>
-</body>
-</html>
+              <button onclick="g.items.weapon.frag=Math.min(8,g.items.weapon.
