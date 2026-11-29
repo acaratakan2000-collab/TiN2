@@ -33,8 +33,8 @@
       reqInput: "",
       friends: [],
       friendInbox: [],
+      sentRequests: [],
       matchInvite: null,
-      outgoingInvite: null,
       liveOpponent: null,
       mailInput: "",
       user: null,
@@ -63,7 +63,7 @@
       items: defaultItems()
     };
 
-    const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v10") : null;
+    const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v11") : null;
 
     function isVipUser() {
       return g.user === VIP;
@@ -106,302 +106,30 @@
 
     function getDirectory() {
       try {
-        return JSON.parse(localStorage.getItem("tin2_online_directory_v10") || "{}");
+        return JSON.parse(localStorage.getItem("tin2_online_directory_v11") || "{}");
       } catch (e) {
         return {};
       }
     }
 
     function setDirectory(dir) {
-      localStorage.setItem("tin2_online_directory_v10", JSON.stringify(dir));
+      localStorage.setItem("tin2_online_directory_v11", JSON.stringify(dir));
     }
 
     function touchOnlinePresence() {
       const nick = (g.username || "").trim();
-      if (!nick || !g.loggedIn) return;
-      const dir = getDirectory();
-      dir[nick.toLowerCase()] = {
-        username: nick,
-        user: g.user || "",
-        arena: g.arena,
-        mode: g.mode,
-        lastSeen: Date.now()
-      };
-      setDirectory(dir);
-    }
+      if (!nick) return;
 
-    function getRealOnlinePlayers() {
-      const dir = getDirectory();
-      const now = Date.now();
-      const myNick = (g.username || "").trim().toLowerCase();
-      return Object.values(dir)
-        .filter(p => p && p.username && p.username.trim().toLowerCase() !== myNick && (now - (p.lastSeen || 0)) < 1000 * 60 * 60 * 24)
-        .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
-    }
-
-    function getSignals() {
-      try {
-        return JSON.parse(localStorage.getItem("tin2_signals_v10") || "[]");
-      } catch (e) {
-        return [];
-      }
-    }
-
-    function setSignals(list) {
-      localStorage.setItem("tin2_signals_v10", JSON.stringify(list));
-    }
-
-    function pushSignal(sig) {
-      const list = getSignals();
-      list.push({ ...sig, id: Date.now() + "_" + Math.random().toString(36).slice(2, 7) });
-      setSignals(list);
-      if (bus) bus.postMessage({ type: "signal", sig });
-    }
-
-    function pollSignals() {
-      const myNick = (g.username || "").trim().toLowerCase();
-      if (!myNick) return;
-      const list = getSignals();
-      const remaining = [];
-      let changed = false;
-
-      for (const s of list) {
-        const toLower = (s.to || "").toLowerCase();
-        if (toLower !== myNick) {
-          remaining.push(s);
-          continue;
-        }
-        changed = true;
-        if (s.kind === "friend_req") {
-          if (!g.friendInbox.some(x => x.toLowerCase() === s.from.toLowerCase()) && !g.friends.some(x => x.toLowerCase() === s.from.toLowerCase())) {
-            g.friendInbox.push(s.from);
-          }
-          g.status = `Yeni arkadaşlık isteği: ${s.from}`;
-        } else if (s.kind === "friend_accepted") {
-          if (!g.friends.some(x => x.toLowerCase() === s.from.toLowerCase())) {
-            g.friends.push(s.from);
-          }
-          g.status = `${s.from} arkadaşlık isteğini kabul etti!`;
-        } else if (s.kind === "match_invite") {
-          g.matchInvite = { from: s.from, mode: s.mode || g.mode };
-          g.status = `${s.from} sana maç isteği gönderdi!`;
-        } else if (s.kind === "match_accepted") {
-          g.outgoingInvite = null;
-          startFight(s.from, true);
-          continue;
-        } else if (s.kind === "match_declined") {
-          g.outgoingInvite = null;
-          g.status = `${s.from} maç isteğini reddetti.`;
-        }
-      }
-
-      if (changed) {
-        setSignals(remaining);
-        save();
-        draw();
-      }
-    }
-
-    function profilePayload(mailKey) {
-      return {
-        user: mailKey,
-        username: (g.username || "ATTO").trim() || "ATTO",
-        friends: g.friends,
-        friendInbox: g.friendInbox,
-        vipGems: g.vipGems,
-        mode: g.mode,
-        arena: g.arena,
-        wins: g.wins,
-        coins: g.coins,
-        gems: g.gems,
-        scrolls: g.scrolls,
-        slot3: g.slot3,
-        slot: g.slot,
-        status: g.status,
-        items: g.items
-      };
-    }
-
-    function save() {
-      const cleanNick = (g.username || "ATTO").trim() || "ATTO";
-      g.username = cleanNick;
-      localStorage.setItem("tin2_active_session_v10", JSON.stringify({
-        user: g.user,
-        loggedIn: g.loggedIn,
-        username: cleanNick,
-        tab: g.tab
-      }));
-      if (g.user) {
-        applyVip(g.user);
-        localStorage.setItem("tin2_account_v10_" + g.user, JSON.stringify(profilePayload(g.user)));
-      }
-      touchOnlinePresence();
-    }
-
-    function loadLastSession() {
-      try {
-        const sessRaw = localStorage.getItem("tin2_active_session_v10");
-        if (!sessRaw) return;
-        const sess = JSON.parse(sessRaw);
-        if (sess.user) {
-          const accRaw = localStorage.getItem("tin2_account_v10_" + sess.user);
-          if (accRaw) {
-            const acc = JSON.parse(accRaw);
-            Object.assign(g, acc, {
-              user: sess.user,
-              loggedIn: !!sess.loggedIn,
-              tab: sess.tab || "lobby",
-              username: sess.username || acc.username || "ATTO",
-              match: false,
-              liveOpponent: null,
-              shotLine: null,
-              joyDx: 0,
-              joyDy: 0,
-              joyActive: false
-            });
-            applyVip(sess.user);
-          }
-        } else if (sess.username) {
-          g.username = sess.username;
-        }
-      } catch (e) {}
-    }
-
-    function login() {
-      const m = (g.mailInput || "").trim().toLowerCase();
-      if (!m || !m.includes("@")) { g.status = "Geçerli bir mail adresi gir."; return draw(); }
-      const raw = localStorage.getItem("tin2_account_v10_" + m);
-      const typedNick = (g.username || "").trim();
-      if (raw) {
-        const savedAcc = JSON.parse(raw);
-        Object.assign(g, {
-          friends: [],
-          friendInbox: [],
-          vipGems: false,
-          mode: "2v2",
-          arena: 1,
-          wins: 0,
-          coins: 120,
-          gems: 0,
-          scrolls: 2,
-          slot3: false,
-          slot: "weapon",
-          items: defaultItems()
-        }, savedAcc, {
-          user: m,
-          loggedIn: true,
-          username: typedNick || savedAcc.username || "ATTO",
-          match: false,
-          liveOpponent: null,
-          shotLine: null,
-          joyDx: 0,
-          joyDy: 0,
-          joyActive: false
-        });
-      } else {
-        g.user = m;
-        g.loggedIn = true;
-        g.username = typedNick || "ATTO";
-        g.friends = [];
-        g.friendInbox = [];
-        g.vipGems = false;
-        g.mode = "2v2";
-        g.arena = 1;
-        g.wins = 0;
-        g.coins = 120;
-        g.gems = 0;
-        g.scrolls = 2;
-        g.slot3 = false;
-        g.slot = "weapon";
-        g.items = defaultItems();
-      }
-      applyVip(m);
-      g.status = m === VIP
-        ? `${g.username} VIP girişi yapıldı: ∞ Elmas, 1000+ Para, 100+ Efsun, +%15 Efsun!`
-        : `${g.username} hesabı yüklendi. Online listesinde aktifsin.`;
-      save();
-      pollSignals();
-      draw();
-    }
-
-    function sendFriendRequest(targetOverride) {
-      const target = ((targetOverride !== undefined ? targetOverride : g.reqInput) || "").trim();
-      if (!target) { g.status = "Arkadaşlık isteği için username gir."; return draw(); }
-      if (target.toLowerCase() === (g.username || "").trim().toLowerCase()) {
-        g.status = "Kendine arkadaşlık isteği atamazsın.";
-        return draw();
-      }
-      if (g.friends.some(f => f.toLowerCase() === target.toLowerCase())) {
-        g.status = `${target} zaten arkadaşın.`;
-        return draw();
-      }
-      pushSignal({ kind: "friend_req", from: g.username, to: target });
-      if (targetOverride === undefined) g.reqInput = "";
-      g.status = `${target} kişisine arkadaşlık isteği bildirimi gönderildi!`;
-      save();
-      pollSignals();
-      draw();
-    }
-
-    function acceptFriendRequest(fromNick) {
-      g.friendInbox = g.friendInbox.filter(x => x.toLowerCase() !== fromNick.toLowerCase());
-      if (!g.friends.some(x => x.toLowerCase() === fromNick.toLowerCase())) {
-        g.friends.push(fromNick);
-      }
-      pushSignal({ kind: "friend_accepted", from: g.username, to: fromNick });
-      g.status = `${fromNick} arkadaş listesine eklendi!`;
-      save();
-      draw();
-    }
-
-    function sendMatchRequest(targetNick) {
-      const target = (targetNick || "").trim();
-      if (!target) return;
-      g.outgoingInvite = target;
-      pushSignal({ kind: "match_invite", from: g.username, to: target, mode: g.mode });
-      g.status = `${target} kişisine maç isteği gönderildi. Yanıt bekleniyor...`;
-      save();
-      pollSignals();
-      draw();
-    }
-
-    function acceptMatchInvite() {
-      if (!g.matchInvite) return;
-      const hostNick = g.matchInvite.from;
-      const invMode = g.matchInvite.mode || g.mode;
-      g.mode = invMode;
-      g.matchInvite = null;
-      pushSignal({ kind: "match_accepted", from: g.username, to: hostNick });
-      startFight(hostNick, true);
-    }
-
-    function declineMatchInvite() {
-      if (!g.matchInvite) return;
-      const hostNick = g.matchInvite.from;
-      g.matchInvite = null;
-      pushSignal({ kind: "match_declined", from: g.username, to: hostNick });
-      g.status = `${hostNick} maç isteğini reddettin.`;
-      save();
-      draw();
-    }
-
-    function enchant() {
-      if (g.scrolls <= 0) { g.status = "Efsun Nesnen bitti!"; return draw(); }
-      g.scrolls -= 1;
-      const it = g.items[g.slot];
-      const a1 = rollAttr(), a2 = rollAttr(), a3 = g.slot3 ? rollAttr() : null;
-      it.d1 = a1.text; it.d2 = a2.text; it.d3 = a3 ? a3.text : null;
-      g.notice = { item: it.name, list: [a1, a2, ...(a3 ? [a3] : [])] };
-      g.status = `${it.name} efsunlandı! Gelen özellikler bildirimde.`;
-      save(); draw();
-    }
         let simLoop = null;
     let botTick = 0;
 
     if (bus) {
       bus.onmessage = () => pollSignals();
     }
-    setInterval(pollSignals, 900);
+    setInterval(() => {
+      touchOnlinePresence();
+      pollSignals();
+    }, 900);
 
     function resetJoystick() {
       g.joyActive = false;
@@ -702,7 +430,7 @@
           </div>
         </div>
       `;
-                         }
+        }
         function renderTopMatchBanner() {
       if (!g.matchInvite) return "";
       return `
@@ -771,7 +499,7 @@
             <div style="display:flex;gap:6px;margin-bottom:8px;">
               <input value="${g.username}" oninput="g.username=this.value;save();" placeholder="Username" style="width:105px;padding:7px 8px;border-radius:8px;border:1px solid #334155;background:#070b14;color:#fbbf24;font-weight:700;font-size:12px;" />
               <input value="${g.mailInput}" oninput="g.mailInput=this.value;" placeholder="Mail gir" style="flex:1;padding:7px 9px;border-radius:8px;border:1px solid #334155;background:#070b14;color:#fff;font-size:12px;" />
-              <button onclick="login()" style="padding:7px 11px;border:none;border-radius:8px;border:none;background:#fff;color:#070b14;font-weight:800;font-size:12px;">Giriş</button>
+              <button onclick="login()" style="padding:7px 11px;border-radius:8px;border:none;background:#fff;color:#070b14;font-weight:800;font-size:12px;">Giriş</button>
             </div>
           ` : `
             <div style="display:flex;justify-content:space-between;align-items:center;background:#070b14;padding:7px 10px;border-radius:8px;margin-bottom:8px;font-size:12px;">
@@ -829,8 +557,18 @@
               <button onclick="sendFriendRequest()" style="padding:7px 11px;border:none;border-radius:8px;background:#38bdf8;color:#070b14;font-weight:800;font-size:12px;">İstek At</button>
             </div>
 
+            <div style="font-weight:800;margin-bottom:6px;color:#f0abfc;">Attığın İstekler (${g.sentRequests.length})</div>
+            <div style="margin-bottom:10px;">
+              ${g.sentRequests.length ? g.sentRequests.map(sr => `
+                <div style="display:flex;justify-content:space-between;align-items:center;background:#070b14;padding:6px 9px;border-radius:8px;margin-bottom:4px;">
+                  <span>📤 <b>${sr.to}</b> <span style="color:#94a3b8;font-size:10px;">(${sr.type} • ${sr.time})</span></span>
+                  <span style="color:#fde047;font-size:11px;font-weight:700;">${sr.state}</span>
+                </div>
+              `).join("") : `<div style="color:#94a3b8;font-size:11px;">Henüz attığın istek yok.</div>`}
+            </div>
+
             ${g.friendInbox.length ? `
-              <div style="font-weight:800;margin-bottom:6px;color:#f0abfc;">Gelen Arkadaşlık İstekleri (${g.friendInbox.length})</div>
+              <div style="font-weight:800;margin-bottom:6px;color:#38bdf8;">Sana Gelen Arkadaşlık İstekleri (${g.friendInbox.length})</div>
               <div style="margin-bottom:10px;">
                 ${g.friendInbox.map(fn => `
                   <div style="display:flex;justify-content:space-between;align-items:center;background:#070b14;padding:6px 9px;border-radius:8px;margin-bottom:4px;">
@@ -851,7 +589,7 @@
               `).join("") : `<div style="color:#94a3b8;font-size:11px;">Henüz arkadaş yok.</div>`}
             </div>
 
-            <div style="font-weight:800;margin-bottom:6px;color:#6ee7b7;">Gerçek Online Oyuncular (${realOnline.length})</div>
+            <div style="font-weight:800;margin-bottom:6px;color:#6ee7b7;">Online Oyuncular (${realOnline.length})</div>
             ${realOnline.length ? realOnline.map(p => {
               const isFr = g.friends.some(x => x.toLowerCase() === p.username.toLowerCase());
               return `
@@ -863,7 +601,7 @@
                   </div>
                 </div>
               `;
-            }).join("") : `<div style="color:#94a3b8;font-size:11px;">Şu an çevrimiçi başka oyuncu yok.</div>`}
+            }).join("") : `<div style="color:#94a3b8;font-size:11px;">Oyuna giren başka online oyuncu yok.</div>`}
           </div>
         ` : ""}
 
