@@ -11,12 +11,7 @@
       0% { opacity: 1; transform: translate(-50%, 0) scale(1); }
       100% { opacity: 0; transform: translate(-50%, -34px) scale(1.2); }
     }
-    @keyframes muzzleFlash {
-      0% { opacity: 1; transform: scale(1.2); }
-      100% { opacity: 0; transform: scale(0.4); }
-    }
     .dmg-pop { animation: floatDamage 0.75s ease-out forwards; }
-    .flash-pop { animation: muzzleFlash 0.22s ease-out forwards; }
     .smooth-unit { transition: left 0.14s linear, top 0.14s linear, transform 0.15s ease; }
   </style>
 </head>
@@ -24,17 +19,13 @@
   <div id="app" class="min-h-screen max-w-md mx-auto flex flex-col justify-between border-x border-slate-900 bg-[#070b14]"></div>
 
   <script>
-    // =========================================================
-    // SUPABASE BAĞLANTI BİLGİLERİ (Project Settings -> API)
-    // =========================================================
-    const SUPABASE_URL = "BURAYA_SUPABASE_URL_YAPISTIR";
-    const SUPABASE_ANON_KEY = "BURAYA_SUPABASE_ANON_KEY_YAPISTIR";
+    const SUPABASE_URL = "";
+    const SUPABASE_ANON_KEY = "";
 
     const sb = (SUPABASE_URL.startsWith("http") && SUPABASE_ANON_KEY.length > 20)
       ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
       : null;
 
-    // Web Audio ile sıfır harici dosyalı silah/vuruş/zafer sesleri
     const AudioFX = {
       ctx: null,
       play(type) {
@@ -45,7 +36,6 @@
           osc.connect(gain);
           gain.connect(this.ctx.destination);
           const now = this.ctx.currentTime;
-
           if (type === "shoot") {
             osc.type = "sawtooth";
             osc.frequency.setValueAtTime(320, now);
@@ -101,10 +91,10 @@
       aiming: false,
       gemOnField: false,
       matchLog: "Siper al, nişanla ve rakip takımı düşür!",
-      allies: [],   // { id, name, x, y, hp, maxHp, isPlayer }
-      enemies: [],  // { id, name, x, y, hp, maxHp }
-      bullets: [],  // { id, x1, y1, x2, y2, color }
-      popups: [],   // { id, x, y, text, color }
+      allies: [],
+      enemies: [],
+      bullets: [],
+      popups: [],
       equipment: {
         weapon: { name: "Taarruz Tüfeği", fragments: 1, star: 1, d1: "Menzilli Silah Savunması +%5", d2: null, d3: null },
         helmet: { name: "Taktiksel Kask", fragments: 0, star: 1, d1: "Kritik Hasar Direnci +%6", d2: null, d3: null },
@@ -154,8 +144,6 @@
         notify("Lütfen geçerli bir @gmail.com adresi gir.");
         return;
       }
-
-      // Önce Supabase Bulut kontrolü (Bir Gmail = Tek Hesap)
       if (sb) {
         const { data } = await sb.from("tin2_profiles").select("*").eq("gmail", clean).maybeSingle();
         if (data) {
@@ -176,13 +164,11 @@
           state.loggedGmail = clean;
           state.cloudSynced = true;
           await saveAccount();
-          notify(`Yeni bulut hesabı açıldı (${clean}) — 1 Gmail = 1 Hesap aktif.`);
+          notify(`Yeni bulut hesabı açıldı (${clean})`);
           render();
           return;
         }
       }
-
-      // Yerel yedek kayıt
       const existing = localStorage.getItem("tin2_account_" + clean);
       if (existing) {
         Object.assign(state, JSON.parse(existing), { loggedGmail: clean, gmail: clean, inMatch: false, checkout: null });
@@ -209,7 +195,6 @@
         quests: state.quests
       };
       localStorage.setItem("tin2_account_" + state.loggedGmail, JSON.stringify(snapshot));
-
       if (sb) {
         await sb.from("tin2_profiles").upsert({
           gmail: state.loggedGmail,
@@ -229,9 +214,7 @@
     function spawnEffect(x1, y1, x2, y2, color, dmgText, targetX, targetY) {
       const id = Math.random().toString(36).slice(2);
       state.bullets.push({ id, x1, y1, x2, y2, color });
-      if (dmgText) {
-        state.popups.push({ id, x: targetX, y: targetY, text: dmgText, color });
-      }
+      if (dmgText) state.popups.push({ id, x: targetX, y: targetY, text: dmgText, color });
       setTimeout(() => {
         state.bullets = state.bullets.filter(b => b.id !== id);
         state.popups = state.popups.filter(p => p.id !== id);
@@ -242,23 +225,18 @@
     function startMatch() {
       const teamSize = state.mode === "3v3" ? 3 : 2;
       const baseHp = 100 + (state.equipment.helmet.star - 1) * 15;
-
       state.allies = [
         { id: "p1", name: "SEN", x: 50, y: 78, hp: baseHp, maxHp: baseHp, isPlayer: true },
         { id: "a1", name: "DOST-1", x: 25, y: 74, hp: 100, maxHp: 100, isPlayer: false }
       ];
-      if (teamSize === 3) {
-        state.allies.push({ id: "a2", name: "DOST-2", x: 75, y: 74, hp: 100, maxHp: 100, isPlayer: false });
-      }
+      if (teamSize === 3) state.allies.push({ id: "a2", name: "DOST-2", x: 75, y: 74, hp: 100, maxHp: 100, isPlayer: false });
 
       const enemyHp = 95 + (state.arena - 1) * 12;
       state.enemies = [
         { id: "e1", name: "RAKİP-1", x: 32, y: 22, hp: enemyHp, maxHp: enemyHp },
         { id: "e2", name: "RAKİP-2", x: 68, y: 22, hp: enemyHp, maxHp: enemyHp }
       ];
-      if (teamSize === 3) {
-        state.enemies.push({ id: "e3", name: "RAKİP-3", x: 50, y: 16, hp: enemyHp, maxHp: enemyHp });
-      }
+      if (teamSize === 3) state.enemies.push({ id: "e3", name: "RAKİP-3", x: 50, y: 16, hp: enemyHp, maxHp: enemyHp });
 
       state.bullets = [];
       state.popups = [];
@@ -281,7 +259,6 @@
       const aliveEnemies = state.enemies.filter(e => e.hp > 0);
       if (!aliveAllies.length || !aliveEnemies.length) return;
 
-      // Bot hareketleri
       aliveAllies.forEach(a => {
         if (!a.isPlayer) {
           a.x = Math.max(12, Math.min(88, a.x + (Math.random() - 0.5) * 10));
@@ -293,7 +270,6 @@
         e.y = Math.max(14, Math.min(40, e.y + (Math.random() - 0.5) * 6));
       });
 
-      // Dost bot ateş eder
       const shooterAlly = aliveAllies.find(a => !a.isPlayer);
       if (shooterAlly && aliveEnemies.length) {
         const target = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
@@ -302,7 +278,6 @@
         spawnEffect(shooterAlly.x, shooterAlly.y, target.x, target.y, "#38bdf8", `-${dmg}`, target.x, target.y);
       }
 
-      // Rakip bot ateş eder
       const shooterEnemy = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
       if (shooterEnemy && aliveAllies.length) {
         const target = aliveAllies[Math.floor(Math.random() * aliveAllies.length)];
@@ -342,7 +317,6 @@
       if (!me || me.hp <= 0) return notify("Düştün! Takım arkadaşlarının bitirmesini bekle.");
       if (!aliveEnemies.length) return;
 
-      // En yakın rakibe nişan al
       aliveEnemies.sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
       const target = aliveEnemies[0];
 
@@ -354,7 +328,7 @@
       target.hp = Math.max(0, target.hp - dmg);
       AudioFX.play("shoot");
       spawnEffect(me.x, me.y, target.x, target.y, "#fbbf24", `-${dmg}`, target.x, target.y);
-      state.matchLog = `${target.name} hedefine -${dmg} kritik atış!`;
+      state.matchLog = `${target.name} hedefine -${dmg} atış!`;
 
       checkMatchEnd();
       render();
@@ -363,11 +337,8 @@
     function checkMatchEnd() {
       const aliveAllies = state.allies.filter(a => a.hp > 0);
       const aliveEnemies = state.enemies.filter(e => e.hp > 0);
-      if (aliveEnemies.length === 0) {
-        finishMatch(true);
-      } else if (aliveAllies.length === 0) {
-        finishMatch(false);
-      }
+      if (aliveEnemies.length === 0) finishMatch(true);
+      else if (aliveAllies.length === 0) finishMatch(false);
     }
 
     async function finishMatch(won) {
@@ -431,7 +402,7 @@
       item.d2 = rollDefense();
       item.d3 = state.thirdSlotUnlocked ? rollDefense() : null;
       await saveAccount();
-      notify("Efsun Nesnesi basıldı, savunmalar yenilendi!");
+      notify("Efsun Nesnesi basıldı!");
       render();
     }
 
@@ -477,7 +448,6 @@
       render();
     }
 
-    // SVG Taktiksel Asker Karakter Çizimi (Yuvarlak Daire Yerine!)
     function soldierSprite(unit, isAlly, isCrouched = false) {
       const bodyColor = unit.isPlayer ? "#f59e0b" : (isAlly ? "#0ea5e9" : "#e11d48");
       const helmetColor = unit.isPlayer ? "#fef3c7" : (isAlly ? "#bae6fd" : "#fecdd3");
@@ -492,11 +462,8 @@
             <div style="width:${Math.max(0, (unit.hp / unit.maxHp) * 100)}%" class="h-full ${isAlly ? "bg-emerald-400" : "bg-rose-500"}"></div>
           </div>
           <svg width="34" height="34" viewBox="0 0 32 32" class="drop-shadow-md">
-            <!-- Tüfek Namlusu -->
             <line x1="21" ${gunDir} x2="21" stroke="#cbd5e1" stroke-width="3" stroke-linecap="round" />
-            <!-- Omuz / Zırh Gövdesi -->
             <rect x="6" y="10" width="20" height="12" rx="6" fill="${bodyColor}" stroke="#0f172a" stroke-width="1.5" />
-            <!-- Taktiksel Kask -->
             <circle cx="16" cy="16" r="5.5" fill="${helmetColor}" stroke="#0f172a" stroke-width="1.5" />
           </svg>
           <span class="text-[9px] font-black px-1 rounded bg-black/70 text-white tracking-tight">${unit.name}</span>
@@ -519,5 +486,22 @@
             </div>
 
             <div class="relative flex-1 my-2 rounded-2xl border border-slate-800 bg-[radial-gradient(circle_at_center,#162238_0%,#090e1a_100%)] overflow-hidden">
-              <!-- Siper Duvarları -->
-              <div class="absolute left-[16%] top-[47%] w-20 h-6 rounded-lg bg-slate-700 border-2 border-slate-500 flex items-center justify-center text-[9px] font-bold
+              <div class="absolute left-[16%] top-[47%] w-20 h-6 rounded-lg bg-slate-700 border-2 border-slate-500 flex items-center justify-center text-[9px] font-bold text-slate-200 shadow-lg">BETON SİPER</div>
+              <div class="absolute right-[16%] top-[47%] w-20 h-6 rounded-lg bg-slate-700 border-2 border-slate-500 flex items-center justify-center text-[9px] font-bold text-slate-200 shadow-lg">BETON SİPER</div>
+
+              <svg class="pointer-events-none absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+                ${state.bullets.map(b => `
+                  <line x1="${b.x1}" y1="${b.y1}" x2="${b.x2}" y2="${b.y2}" stroke="${b.color}" stroke-width="0.9" stroke-dasharray="2 1" />
+                `).join("")}
+              </svg>
+
+              ${state.gemOnField ? `
+                <button onclick="state.gemOnField=false; state.gems+=1; saveAccount(); notify('+1 Nadir Elmas toplandı!'); render();"
+                  style="left:50%;top:48%"
+                  class="-translate-x-1/2 -translate-y-1/2 absolute px-2.5 py-1 rounded-full bg-cyan-500/25 border border-cyan-300 text-cyan-200 text-[11px] font-black animate-bounce">
+                  💎 ELMAS AL
+                </button>
+              ` : ""}
+
+              ${state.enemies.map(e => soldierSprite(e, false, false)).join("")}
+              ${state.allies.map(a => soldierSprite
