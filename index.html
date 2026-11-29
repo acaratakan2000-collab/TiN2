@@ -6,15 +6,15 @@
   <title>TiN 2</title>
 </head>
 <body style="background:#060a13;color:#f1f5f9;font-family:sans-serif;margin:0;padding:10px;touch-action:manipulation;">
-  <div id="app" style="max-width:480px;margin:0 auto;"></div>
+  <div id="app" style="max-width:500px;margin:0 auto;"></div>
 
   <script>
     const VIP = "acaratakan2000@gmail.com";
     const STATS = ["Yakın Savunma", "Menzil Savunma", "Kritik Direnç", "Sersem Direnç", "Zırh Koruma", "Hasar Emilim"];
     const WEIGHTS = [[1,16],[2,15],[3,14],[4,13],[5,11],[6,9],[7,7],[8,5],[9,3],[10,2],[11,1.5],[12,1],[13,0.6],[14,0.35],[15,0.2]];
     const COVERS = [
-      { x: 14, y: 47, w: 22, h: 9, label: "SİPER" },
-      { x: 64, y: 47, w: 22, h: 9, label: "SİPER" },
+      { x: 14, y: 48, w: 21, h: 8, label: "SİPER" },
+      { x: 65, y: 48, w: 21, h: 8, label: "SİPER" },
       { x: 40, y: 31, w: 20, h: 7, label: "SİPER" }
     ];
 
@@ -33,7 +33,7 @@
       slot3: false,
       slot: "weapon",
       notice: null,
-      status: "Hazır! Kullanıcı adını yaz, joystick ile dön ve ön yüzüne ateş et.",
+      status: "Hazır! Rakip bot hareketli, silahın baktığın yöne uzanıyor.",
       match: false,
       crouch: false,
       aim: false,
@@ -41,13 +41,13 @@
       joyDx: 0,
       joyDy: 0,
       shotLine: null,
-      me: { x: 50, y: 80, hp: 100 },
-      enemy: { x: 50, y: 20, hp: 100 },
+      me: { x: 50, y: 82, hp: 100 },
+      enemy: { x: 50, y: 18, hp: 100, angle: Math.PI / 2, vx: 1.4, vy: 0.5 },
       items: {
-        weapon: { name: "Taarruz Tüfeği", desc: "Yüksek hasar (24) ve uzun menzil (38br)", range: 38, dmg: 24, frag: 1, d1: "Menzil Savunma +%5", d2: null, d3: null },
+        weapon: { name: "Taarruz Tüfeği", desc: "Yüksek hasar (24) ve uzun menzil (42br)", range: 42, dmg: 24, frag: 1, d1: "Menzil Savunma +%5", d2: null, d3: null },
         helmet: { name: "Taktiksel Kask", desc: "+18 Can/Seviye ve +%4 Direnç/Seviye", range: 32, dmg: 0, frag: 0, d1: "Kritik Direnç +%6", d2: null, d3: null },
         belt: { name: "Savaş Kemeri", desc: "Eğilince ek siper koruması ve direnç", range: 32, dmg: 0, frag: 0, d1: null, d2: null, d3: null },
-        boots: { name: "Çevik Bot", desc: "Daha hızlı adım ve çevik manevra", range: 34, dmg: 0, frag: 0, d1: null, d2: null, d3: null }
+        boots: { name: "Çevik Bot", desc: "Daha dengeli adım ve çevik manevra", range: 34, dmg: 0, frag: 0, d1: null, d2: null, d3: null }
       }
     };
 
@@ -56,10 +56,7 @@
     }
 
     function rollRate() {
-      if (isVipUser()) {
-        const vipPool = [12, 13, 14, 15];
-        return vipPool[Math.floor(Math.random() * vipPool.length)];
-      }
+      if (isVipUser()) return 15;
       const sum = WEIGHTS.reduce((a, b) => a + b[1], 0);
       let r = Math.random() * sum;
       for (const [val, w] of WEIGHTS) {
@@ -79,8 +76,8 @@
     function starOf(f) { return f >= 8 ? 4 : f >= 4 ? 3 : f >= 2 ? 2 : 1; }
     function curRange() { return g.items.weapon.range + (starOf(g.items.weapon.frag) - 1) * 3 + (g.aim ? 12 : 0); }
     function curStep() {
-      const base = 4.2 + (starOf(g.items.boots.frag) - 1) * 0.7;
-      return g.crouch ? Math.max(2.2, base * 0.6) : base;
+      const base = 1.65 + (starOf(g.items.boots.frag) - 1) * 0.25;
+      return g.crouch ? Math.max(0.95, base * 0.62) : base;
     }
 
     function applyVip(m) {
@@ -116,17 +113,16 @@
       if (g.user) applyVip(g.user);
       const data = snapshotData();
       localStorage.setItem("tin2_last_session", JSON.stringify(data));
-      if (g.user) localStorage.setItem("tin2_v5_" + g.user, JSON.stringify(data));
+      if (g.user) localStorage.setItem("tin2_v6_" + g.user, JSON.stringify(data));
     }
 
     function loadLastSession() {
       try {
         const lastRaw = localStorage.getItem("tin2_last_session");
         if (lastRaw) {
-          const parsed = JSON.parse(lastRaw);
-          Object.assign(g, parsed, { match: false, shotLine: null });
+          Object.assign(g, JSON.parse(lastRaw), { match: false, shotLine: null });
           if (g.user) {
-            const accRaw = localStorage.getItem("tin2_v5_" + g.user);
+            const accRaw = localStorage.getItem("tin2_v6_" + g.user);
             if (accRaw) Object.assign(g, JSON.parse(accRaw), { match: false, shotLine: null });
           }
           if (g.user) applyVip(g.user);
@@ -137,13 +133,13 @@
     function login() {
       const m = (g.mailInput || "").trim().toLowerCase();
       if (!m.endsWith("@gmail.com")) { g.status = "Geçerli @gmail.com gir."; return draw(); }
-      const raw = localStorage.getItem("tin2_v5_" + m);
+      const raw = localStorage.getItem("tin2_v6_" + m);
       if (raw) Object.assign(g, JSON.parse(raw), { match: false, shotLine: null });
       g.user = m;
       g.mailInput = m;
       applyVip(m);
       save();
-      g.status = m === VIP ? "VIP Aktif: ∞ Elmas, 1000+ Para, 100+ Efsun, Min +%12 Efsun!" : "Hesap yüklendi: " + m;
+      g.status = m === VIP ? "VIP Aktif: ∞ Elmas, 1000+ Para, 100+ Efsun, Efsunlar +%15!" : "Hesap yüklendi: " + m;
       draw();
     }
 
@@ -158,16 +154,17 @@
       save(); draw();
     }
         let joyPointerId = null;
-    let joyLoop = null;
+    let simLoop = null;
+    let botShotTick = 0;
 
     function pointInCover(px, py) {
       return COVERS.some(c => px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h);
     }
 
-    function traceFrontShot(x1, y1, ang, maxDist) {
+    function traceFrontShot(x1, y1, ang, maxDist, targetUnit) {
       const dx = Math.cos(ang);
       const dy = Math.sin(ang);
-      const steps = 40;
+      const steps = 45;
       for (let i = 1; i <= steps; i++) {
         const d = (maxDist * i) / steps;
         const px = x1 + dx * d;
@@ -178,9 +175,8 @@
         if (pointInCover(px, py)) {
           return { hitType: "cover", x: px, y: py, dist: d };
         }
-        const hitEnemy = Math.hypot(g.enemy.x - px, g.enemy.y - py) <= 6.5;
-        if (hitEnemy) {
-          return { hitType: "enemy", x: g.enemy.x, y: g.enemy.y, dist: d };
+        if (targetUnit && Math.hypot(targetUnit.x - px, targetUnit.y - py) <= 6.8) {
+          return { hitType: "target", x: targetUnit.x, y: targetUnit.y, dist: d };
         }
       }
       return { hitType: "none", x: x1 + dx * maxDist, y: y1 + dy * maxDist, dist: maxDist };
@@ -194,31 +190,67 @@
       g.joyDx = 0;
       g.joyDy = 0;
       g.shotLine = null;
-      g.me = { x: 50, y: 80, hp: 100 + (starOf(g.items.helmet.frag) - 1) * 18 };
-      g.enemy = { x: 50, y: 20, hp: 90 + g.arena * 10 };
-      g.status = `${g.username || "ATTO"} arenada! Joystick ile dön ve ön yüzüne ateş et.`;
-      clearInterval(joyLoop);
-      joyLoop = setInterval(tickJoystick, 70);
+      botShotTick = 0;
+      g.me = { x: 50, y: 84, hp: 100 + (starOf(g.items.helmet.frag) - 1) * 18 };
+      g.enemy = { x: 50, y: 16, hp: 90 + g.arena * 10, angle: Math.PI / 2, vx: 1.35, vy: 0.45 };
+      g.status = `${g.username || "ATTO"} arenada! Silahın baktığın yöne uzanıyor.`;
+      clearInterval(simLoop);
+      simLoop = setInterval(tickArena, 65);
       save();
       draw();
     }
 
-    function tickJoystick() {
+    function stepEnemyBot() {
+      const e = g.enemy;
+      if (Math.random() < 0.04) {
+        e.vx = (Math.random() - 0.5) * 2.6;
+        e.vy = (Math.random() - 0.5) * 1.4;
+      }
+      let nx = e.x + e.vx;
+      let ny = e.y + e.vy;
+      if (nx < 7 || nx > 93) { e.vx *= -1; nx = Math.max(7, Math.min(93, nx)); }
+      if (ny < 7 || ny > 44) { e.vy *= -1; ny = Math.max(7, Math.min(44, ny)); }
+      if (!pointInCover(nx, ny)) {
+        e.x = nx;
+        e.y = ny;
+      } else {
+        e.vx *= -1;
+        e.vy *= -1;
+      }
+      e.angle = Math.atan2(g.me.y - e.y, g.me.x - e.x);
+
+      botShotTick += 1;
+      if (botShotTick >= 26) {
+        botShotTick = 0;
+        const bRes = traceFrontShot(e.x, e.y, e.angle, 44, g.me);
+        if (bRes.hitType === "target") {
+          const red = Math.min(0.75, (starOf(g.items.helmet.frag) - 1) * 0.04 + (starOf(g.items.belt.frag) - 1) * 0.05 + (g.crouch ? 0.42 : 0));
+          const eDmg = Math.max(3, Math.round((8 + g.arena * 1.5) * (1 - red)));
+          g.me.hp = Math.max(0, g.me.hp - eDmg);
+          g.shotLine = { x1: e.x, y1: e.y, x2: bRes.x, y2: bRes.y, color: "#fb7185" };
+          g.status = `Rakip bot -${eDmg} hasar vurdu!`;
+          if (g.me.hp <= 0) return endFight(false);
+        }
+      }
+    }
+
+    function tickArena() {
       if (!g.match) return;
       const mag = Math.hypot(g.joyDx, g.joyDy);
-      if (mag < 0.14) return;
-      const nxUnit = g.joyDx / mag;
-      const nyUnit = g.joyDy / mag;
-      g.angle = Math.atan2(nyUnit, nxUnit);
-      const power = Math.min(1, mag);
-      const spd = curStep() * power;
-      const nx = Math.max(8, Math.min(92, g.me.x + nxUnit * spd));
-      const ny = Math.max(10, Math.min(88, g.me.y + nyUnit * spd));
-      if (!pointInCover(nx, ny)) {
-        g.me.x = nx;
-        g.me.y = ny;
+      if (mag >= 0.14) {
+        const ux = g.joyDx / mag;
+        const uy = g.joyDy / mag;
+        g.angle = Math.atan2(uy, ux);
+        const spd = curStep() * Math.min(1, mag);
+        const nx = Math.max(5, Math.min(95, g.me.x + ux * spd));
+        const ny = Math.max(6, Math.min(92, g.me.y + uy * spd));
+        if (!pointInCover(nx, ny)) {
+          g.me.x = nx;
+          g.me.y = ny;
+        }
       }
-      draw();
+      stepEnemyBot();
+      if (g.match) draw();
     }
 
     function handleJoyDown(e) {
@@ -246,7 +278,7 @@
       const rect = e.currentTarget.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const maxR = rect.width * 0.38;
+      const maxR = rect.width * 0.4;
       let dx = (e.clientX - cx) / maxR;
       let dy = (e.clientY - cy) / maxR;
       const len = Math.hypot(dx, dy);
@@ -259,11 +291,11 @@
 
     function fire() {
       const maxR = curRange();
-      const res = traceFrontShot(g.me.x, g.me.y, g.angle, maxR);
+      const res = traceFrontShot(g.me.x, g.me.y, g.angle, maxR, g.enemy);
       g.shotLine = {
         x1: g.me.x, y1: g.me.y,
         x2: res.x, y2: res.y,
-        color: res.hitType === "enemy" ? "#fbbf24" : (res.hitType === "cover" ? "#94a3b8" : "#38bdf8")
+        color: res.hitType === "target" ? "#fbbf24" : (res.hitType === "cover" ? "#94a3b8" : "#38bdf8")
       };
 
       if (res.hitType === "cover") {
@@ -271,8 +303,8 @@
         return draw();
       }
 
-      if (res.hitType !== "enemy") {
-        g.status = `Ön yüzüne atış yapıldı (${Math.round(maxR)}br). Hedefe dön veya yaklaş!`;
+      if (res.hitType !== "target") {
+        g.status = `Ön yüzüne ateş edildi (${Math.round(maxR)}br). Rakibe dön!`;
         return draw();
       }
 
@@ -281,23 +313,12 @@
       g.enemy.hp = Math.max(0, g.enemy.hp - dmg);
       g.status = `Ön yüz atışı İSABET! Rakibe -${dmg} hasar.`;
       if (g.enemy.hp <= 0) return endFight(true);
-
-      const eChk = traceFrontShot(g.enemy.x, g.enemy.y, Math.atan2(g.me.y - g.enemy.y, g.me.x - g.enemy.x), 46);
-      if (eChk.hitType !== "cover") {
-        const red = Math.min(0.75, (starOf(g.items.helmet.frag) - 1) * 0.04 + (starOf(g.items.belt.frag) - 1) * 0.05 + (g.crouch ? 0.42 : 0));
-        const eDmg = Math.max(3, Math.round((10 + g.arena * 2) * (1 - red)));
-        g.me.hp = Math.max(0, g.me.hp - eDmg);
-        g.status += ` Rakip -${eDmg} vurdu.`;
-        if (g.me.hp <= 0) return endFight(false);
-      } else {
-        g.status += " Rakip kurşunu sipere takıldı!";
-      }
       save();
       draw();
     }
 
     function endFight(win) {
-      clearInterval(joyLoop);
+      clearInterval(simLoop);
       g.match = false;
       g.joyDx = 0;
       g.joyDy = 0;
@@ -325,16 +346,17 @@
     function drawFighter(u, isAlly) {
       const bodyCol = u.isPlayer ? "#f59e0b" : (isAlly ? "#0ea5e9" : "#e11d48");
       const helmCol = u.isPlayer ? "#fef3c7" : (isAlly ? "#bae6fd" : "#fecdd3");
-      const sc = (u.isPlayer && g.crouch) ? "scale(0.86)" : "scale(1)";
-      const rotDeg = u.isPlayer ? (g.angle * 180) / Math.PI : (isAlly ? -90 : 90);
+      const sc = (u.isPlayer && g.crouch) ? "scale(0.88)" : "scale(1)";
+      const rotDeg = u.isPlayer ? (g.angle * 180) / Math.PI : (u.angle * 180) / Math.PI;
       const label = u.isPlayer ? (g.username || "ATTO") : u.name;
       return `
         <div style="position:absolute;left:${u.x}%;top:${u.y}%;transform:translate(-50%,-50%) ${sc};text-align:center;z-index:4;">
           <div style="font-size:9px;font-weight:800;background:rgba(2,6,23,0.88);color:#fff;padding:1px 5px;border-radius:5px;border:1px solid rgba(148,163,184,0.35);white-space:nowrap;">${label} • ${u.hp}</div>
-          <svg width="42" height="42" viewBox="0 0 32 32" style="display:block;margin:1px auto 0;transform:rotate(${rotDeg}deg);">
-            <line x1="21" y1="16" x2="31" y2="16" stroke="#f8fafc" stroke-width="3.2" stroke-linecap="round" />
-            <rect x="6" y="10" width="20" height="12" rx="6" fill="${bodyCol}" stroke="#020617" stroke-width="1.6" />
-            <circle cx="16" cy="16" r="5.5" fill="${helmCol}" stroke="#020617" stroke-width="1.6" />
+          <svg width="56" height="56" viewBox="0 0 48 48" style="display:block;margin:1px auto 0;transform:rotate(${rotDeg}deg);">
+            <line x1="28" y1="24" x2="46" y2="24" stroke="#f8fafc" stroke-width="4" stroke-linecap="round" />
+            <circle cx="46" cy="24" r="2.2" fill="#fbbf24" />
+            <rect x="14" y="18" width="20" height="12" rx="6" fill="${bodyCol}" stroke="#020617" stroke-width="1.7" />
+            <circle cx="24" cy="24" r="5.8" fill="${helmCol}" stroke="#020617" stroke-width="1.7" />
           </svg>
         </div>
       `;
@@ -351,7 +373,7 @@
             <button onclick="endFight(false)" style="color:#fb7185;background:none;border:none;font-weight:700;">Çık</button>
           </div>
           <div style="font-size:12px;color:#fde68a;background:#1e293b;border:1px solid #334155;padding:8px 10px;border-radius:10px;margin-bottom:8px;">${g.status}</div>
-          <div style="position:relative;height:440px;background:linear-gradient(180deg,#0b1324 0%,#0f1c33 50%,#09111f 100%);border:2px solid #253858;border-radius:16px;overflow:hidden;margin-bottom:10px;">
+          <div style="position:relative;height:510px;background:linear-gradient(180deg,#0b1324 0%,#0f1c33 50%,#09111f 100%);border:2px solid #253858;border-radius:16px;overflow:hidden;margin-bottom:10px;">
             <div style="position:absolute;inset:0;background-image:linear-gradient(to right,rgba(148,163,184,0.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,0.06) 1px,transparent 1px);background-size:20% 20%;"></div>
             ${COVERS.map(c => `<div style="position:absolute;left:${c.x}%;top:${c.y}%;width:${c.w}%;height:${c.h}%;background:linear-gradient(180deg,#475569,#334155);border:1.5px solid #94a3b8;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;color:#e2e8f0;z-index:2;">${c.label}</div>`).join("")}
             ${g.shotLine ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;"><line x1="${g.shotLine.x1}" y1="${g.shotLine.y1}" x2="${g.shotLine.x2}" y2="${g.shotLine.y2}" stroke="${g.shotLine.color}" stroke-width="0.9" stroke-dasharray="2 1" /></svg>` : ""}
@@ -360,7 +382,7 @@
 
           <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;">
             <div onpointerdown="handleJoyDown(event)" onpointermove="handleJoyMove(event)" onpointerup="handleJoyUp(event)" onpointercancel="handleJoyUp(event)"
-              style="position:relative;width:104px;height:104px;border-radius:50%;background:rgba(15,23,42,0.95);border:2px solid #334155;touch-action:none;flex-shrink:0;">
+              style="position:relative;width:106px;height:106px;border-radius:50%;background:rgba(15,23,42,0.95);border:2px solid #334155;touch-action:none;flex-shrink:0;">
               <div style="position:absolute;left:50%;top:50%;width:40px;height:40px;border-radius:50%;background:radial-gradient(circle,#fbbf24,#d97706);border:2px solid #fef3c7;transform:translate(calc(-50% + ${knobX}px), calc(-50% + ${knobY}px));box-shadow:0 3px 10px rgba(0,0,0,0.5);"></div>
             </div>
 
@@ -395,7 +417,7 @@
         ${g.notice ? `
           <div style="background:#3b0764;border:1px solid #e879f9;padding:10px;border-radius:12px;margin-bottom:10px;font-size:12px;">
             <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><b>EFSUN BİLDİRİMİ • ${g.notice.item}</b><button onclick="g.notice=null;draw();" style="background:none;border:none;color:#fff;">Kapat</button></div>
-            ${g.notice.list.map((x, i) => `<div style="margin-bottom:3px;">${i+1}. Özellik: <b style="color:#6ee7b7;">${x.text}</b> (${isVipUser() ? "VIP Min +%12 • Max +%15" : "Max +%15"})</div>`).join("")}
+            ${g.notice.list.map((x, i) => `<div style="margin-bottom:3px;">${i+1}. Özellik: <b style="color:#6ee7b7;">${x.text}</b> (${isVipUser() ? "VIP +%15" : "Max +%15"})</div>`).join("")}
           </div>
         ` : ""}
 
@@ -424,7 +446,7 @@
               <div>2. Efsun: ${it.d2 || "Boş"}</div>
               <div>3. Efsun: ${g.slot3 ? (it.d3 || "Açık") : `Kilitli <button onclick="g.slot3=true;save();g.status='3. Slot açıldı!';draw();" style="padding:2px 6px;border:none;border-radius:4px;background:#f59e0b;color:#070b14;font-weight:800;font-size:10px;">Aç</button>`}</div>
             </div>
-            <button onclick="enchant()" style="width:100%;padding:10px;border:none;border-radius:8px;background:#c026d3;color:#fff;font-weight:800;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • ${isVipUser() ? "VIP +%12–+%15" : "Max +%15"}</button>
+            <button onclick="enchant()" style="width:100%;padding:10px;border:none;border-radius:8px;background:#c026d3;color:#fff;font-weight:800;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • ${isVipUser() ? "VIP +%15" : "Max +%15"}</button>
           </div>
         ` : ""}
 
@@ -452,4 +474,3 @@
   </script>
 </body>
 </html>
-  
