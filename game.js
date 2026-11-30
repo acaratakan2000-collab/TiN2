@@ -59,6 +59,11 @@ const g = {
 const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v18") : null;
 let lastArenaPush = 0;
 
+function isTypingInInput() {
+  const el = document.activeElement;
+  return !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA"));
+}
+
 function isVipUser() { return g.user === VIP; }
 function ensureStarterGems() { if (!g.vipGems && (typeof g.gems !== "number" || g.gems < STARTER_GEMS)) g.gems = STARTER_GEMS; }
 function rollRate() {
@@ -187,8 +192,8 @@ async function syncCloudLobby(matchActive = false, matchNonce = "") {
       if (!room.match_active) g.lastRoomMatchNonce = "";
     }
   }
-  }
-    async function pushCloudSignal(sig) {
+    }
+async function pushCloudSignal(sig) {
   const id = Date.now() + "_" + Math.random().toString(36).slice(2, 9);
   await sbFetch("tin2_signals", {
     method: "POST",
@@ -449,13 +454,13 @@ function enchant() {
   g.notice = { item: it.name, list: [a1, a2, ...(a3 ? [a3] : [])] };
   g.status = `${it.name} efsunlandı! Yüzdesel şans özellikleri aktif.`;
   save(); draw();
-        }
-  let simLoop = null, botTick = 0;
+    }
+          let simLoop = null, botTick = 0;
 setInterval(() => {
-  syncCloudPresence(false).then(() => { if (!g.match && (g.tab === "social" || g.tab === "chat" || g.tab === "lobby")) draw(); });
+  syncCloudPresence(false).then(() => { if (!g.match && !isTypingInInput() && (g.tab === "social" || g.tab === "chat" || g.tab === "lobby")) draw(); });
   pollCloudSignals();
   if (g.joinedLobbyCode && !g.match) syncCloudLobby(false);
-}, 600);
+}, 1200);
 
 function resetJoystick() { g.joyActive = false; g.joyDx = 0; g.joyDy = 0; }
 function applyPlayerAngle(targetAng) {
@@ -522,7 +527,7 @@ function startFight(realOpponentNick, isLiveDuel = false, roomCode = "", fromRem
   clearInterval(simLoop); simLoop = setInterval(tickArena, 55);
   save(); syncCloudPresence(false); pushArenaState(true);
   if (!fromRemoteSync && g.joinedLobbyCode) syncCloudLobby(true);
-  draw();
+  draw(true);
 }
 
 function stepBots() {
@@ -648,9 +653,9 @@ function endFight(win, fromRemoteEnd = false) {
   }
   save(); syncCloudPresence(false);
   if (g.joinedLobbyCode) syncCloudLobby(false);
-  draw();
-    }
-  function drawFighter(u, isAlly) {
+  draw(true);
+            }
+    function drawFighter(u, isAlly) {
   if (u.hp <= 0) return "";
   const hpPct = Math.max(0, Math.min(100, Math.round((u.hp / (u.maxHp || 1000)) * 100)));
   const barCol = isAlly ? "#22c55e" : "#ef4444";
@@ -693,7 +698,8 @@ function renderTopMatchBanner() {
   `;
 }
 
-function draw() {
+function draw(force = false) {
+  if (!force && !g.match && isTypingInInput()) return;
   const root = document.getElementById("app");
   if (!root) return;
   ensureStarterGems();
@@ -751,7 +757,7 @@ function draw() {
       ` : `
         <div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:7px 10px;border-radius:10px;margin-bottom:8px;font-size:12px;">
           <span>User: <b style="color:#facc15;">${g.username}</b>${g.joinedLobbyCode ? ` • Oda: <b style="color:#4ade80;">${g.joinedLobbyCode}</b>` : ""}</span>
-          <button onclick="save();g.loggedIn=false;g.mailInput='';draw();" style="padding:4px 8px;border:2px solid #334155;border-radius:7px;background:#1e293b;color:#f8fafc;font-size:11px;font-weight:800;">Hesap Değiştir</button>
+          <button onclick="save();g.loggedIn=false;g.mailInput='';draw(true);" style="padding:4px 8px;border:2px solid #334155;border-radius:7px;background:#1e293b;color:#f8fafc;font-size:11px;font-weight:800;">Hesap Değiştir</button>
         </div>
       `}
       <div style="display:flex;justify-content:space-between;font-size:12px;background:#090d16;padding:8px;border-radius:10px;margin-bottom:8px;font-weight:800;">
@@ -762,7 +768,7 @@ function draw() {
 
     ${g.notice ? `
       <div style="background:#581c87;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;padding:10px;border-radius:14px;margin-bottom:10px;font-size:12px;">
-        <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><b>EFSUN BİLDİRİMİ • ${g.notice.item}</b><button onclick="g.notice=null;draw();" style="background:#090d16;border:none;border-radius:6px;padding:2px 7px;color:#fff;font-weight:800;">Kapat</button></div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><b>EFSUN BİLDİRİMİ • ${g.notice.item}</b><button onclick="g.notice=null;draw(true);" style="background:#090d16;border:none;border-radius:6px;padding:2px 7px;color:#fff;font-weight:800;">Kapat</button></div>
         ${g.notice.list.map((x, i) => `<div style="margin-bottom:3px;">${i+1}. Özellik: <b style="color:#e879f9;">${x.text}</b> <span style="color:#86efac;">(Yüzdesel Şans • ${isVipUser() ? "VIP +%15" : "Max +%15"})</span></div>`).join("")}
       </div>
     ` : ""}
@@ -772,8 +778,8 @@ function draw() {
         <div style="font-weight:900;margin-bottom:4px;">User: ${g.username || "ATTO"} • Can: 1000 HP • Silah: ${weaponBaseDmage()} dmage</div>
         <div style="font-size:11px;color:#cbd5e1;margin-bottom:10px;">Mod: ${g.mode} (${teamCount()}v${teamCount()}) • Arena: ${g.arena} • Hedef: ${needWins()} Galibiyet • Menzil: ${curRange()}br</div>
         <div style="display:flex;gap:8px;margin-bottom:10px;">
-          <button onclick="g.mode='2v2';save();syncCloudLobby(false);draw();" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="2v2"?"#facc15":"#1e293b"};color:${g.mode==="2v2"?"#090d16":"#fff"};">2v2</button>
-          <button onclick="g.mode='3v3';save();syncCloudLobby(false);draw();" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="3v3"?"#facc15":"#1e293b"};color:${g.mode==="3v3"?"#090d16":"#fff"};">3v3</button>
+          <button onclick="g.mode='2v2';save();syncCloudLobby(false);draw(true);" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="2v2"?"#facc15":"#1e293b"};color:${g.mode==="2v2"?"#090d16":"#fff"};">2v2</button>
+          <button onclick="g.mode='3v3';save();syncCloudLobby(false);draw(true);" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="3v3"?"#facc15":"#1e293b"};color:${g.mode==="3v3"?"#090d16":"#fff"};">3v3</button>
         </div>
         <div style="background:#090d16;border:2px solid #1e293b;border-radius:12px;padding:9px;margin-bottom:10px;">
           <div style="font-size:11px;color:#38bdf8;font-weight:900;margin-bottom:6px;">Ortak Lobi Odası (Arkadaşınla Aynı Kodu Gir)</div>
@@ -793,11 +799,11 @@ function draw() {
     ${g.tab === "eq" ? `
       <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;">
         <div style="display:flex;gap:4px;margin-bottom:8px;">
-          ${[["weapon","Silah"],["helmet","Kask"],["belt","Kemer"],["boots","Bot"]].map(([k,l]) => `<button onclick="g.slot='${k}';draw();" style="flex:1;padding:7px;border:2px solid #090d16;border-radius:8px;font-size:11px;font-weight:900;background:${g.slot===k?"#facc15":"#1e293b"};color:${g.slot===k?"#090d16":"#fff"};">${l}</button>`).join("")}
+          ${[["weapon","Silah"],["helmet","Kask"],["belt","Kemer"],["boots","Bot"]].map(([k,l]) => `<button onclick="g.slot='${k}';draw(true);" style="flex:1;padding:7px;border:2px solid #090d16;border-radius:8px;font-size:11px;font-weight:900;background:${g.slot===k?"#facc15":"#1e293b"};color:${g.slot===k?"#090d16":"#fff"};">${l}</button>`).join("")}
         </div>
         <div style="font-weight:900;font-size:13px;">${it.name} • +${plusLv} Seviye (Max +8 • Yükseltme: ${it.frag})</div>
         <div style="font-size:11px;color:#cbd5e1;margin-bottom:8px;">${it.desc}${g.slot === "weapon" ? (" • Güncel dmage: " + weaponBaseDmage()) : ""}</div>
-        <button onclick="if(g.coins<30){g.status='30₺ lazım';return draw();}g.coins-=30;it.frag+=1;save();g.status='Yükseltme eklendi (+' + plusLvOf(it.frag) + ' Lv)';draw();" style="width:100%;padding:8px;border:2px solid #090d16;border-radius:9px;background:#1e293b;color:#facc15;font-weight:900;font-size:12px;margin-bottom:8px;">Yükseltme Ekle (30₺)</button>
+        <button onclick="if(g.coins<30){g.status='30₺ lazım';return draw(true);}g.coins-=30;it.frag+=1;save();g.status='Yükseltme eklendi (+' + plusLvOf(it.frag) + ' Lv)';draw(true);" style="width:100%;padding:8px;border:2px solid #090d16;border-radius:9px;background:#1e293b;color:#facc15;font-weight:900;font-size:12px;margin-bottom:8px;">Yükseltme Ekle (30₺)</button>
         <div style="font-size:12px;margin-bottom:8px;">
           <div>1. Efsun: <span style="color:#e879f9;font-weight:800;">${it.d1 || "Boş"}</span></div>
           <div>2. Efsun: <span style="color:#e879f9;font-weight:800;">${it.d2 || "Boş"}</span></div>
@@ -806,11 +812,11 @@ function draw() {
         <button onclick="enchant()" style="width:100%;padding:10px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;background:#d946ef;color:#fff;font-weight:900;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • ${isVipUser() ? "VIP +%15" : "Max +%15"}</button>
       </div>
     ` : ""}
-            ${g.tab === "social" ? `
+                                                                           ${g.tab === "social" ? `
       <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:11px;">
           <span style="color:${g.cloudError?"#f87171":"#4ade80"};font-weight:800;">${g.cloudError ? ("Bulut Hatası: " + g.cloudError) : ("Supabase Aktif • Son Sync: " + (g.lastCloudSync || "Bekleniyor"))}</span>
-          <button onclick="syncCloudPresence(false).then(()=>pollCloudSignals()).then(()=>draw());" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:900;font-size:10px;">Yenile</button>
+          <button onclick="syncCloudPresence(false).then(()=>pollCloudSignals()).then(()=>draw(true));" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:900;font-size:10px;">Yenile</button>
         </div>
         <div style="font-weight:900;margin-bottom:6px;color:#38bdf8;">Username Girerek Arkadaşlık İsteği Gönder</div>
         <div style="display:flex;gap:6px;margin-bottom:10px;">
@@ -821,11 +827,11 @@ function draw() {
         <div style="margin-bottom:10px;">${g.sentRequests.length ? g.sentRequests.map(sr => `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;border:1.5px solid #1e293b;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>📤 <b>${sr.to}</b> <span style="color:#94a3b8;font-size:10px;">(${sr.type} • ${sr.time})</span></span><span style="color:#fde047;font-size:11px;font-weight:800;">${sr.state}</span></div>`).join("") : `<div style="color:#94a3b8;font-size:11px;">Henüz attığın istek yok.</div>`}</div>
         ${g.friendInbox.length ? `<div style="font-weight:900;margin-bottom:6px;color:#38bdf8;">Sana Gelen Arkadaşlık İstekleri (${g.friendInbox.length})</div><div style="margin-bottom:10px;">${g.friendInbox.map(fn => `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;gap:6px;"><span>📩 <b>${fn}</b></span><div style="display:flex;gap:5px;"><button onclick="acceptFriendRequest('${fn.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#22c55e;color:#090d16;font-weight:900;font-size:11px;">Kabul Et</button><button onclick="declineFriendRequest('${fn.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#ef4444;color:#fff;font-weight:900;font-size:11px;">Reddet</button></div></div>`).join("")}</div>` : ""}
         <div style="font-weight:900;margin-bottom:6px;color:#facc15;">Arkadaşların (${g.friends.length})</div>
-        <div style="margin-bottom:10px;">${g.friends.length ? g.friends.map(fn => `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>${fn}</span><div style="display:flex;gap:5px;"><button onclick="g.chatTarget='${fn.replace(/'/g, "")}';g.tab='chat';save();draw();" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#a855f7;color:#fff;font-weight:800;font-size:11px;">Chat</button><button onclick="sendMatchRequest('${fn.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#22c55e;color:#090d16;font-weight:900;font-size:11px;">Davet At</button></div></div>`).join("") : `<div style="color:#94a3b8;font-size:11px;">Henüz arkadaş yok.</div>`}</div>
+        <div style="margin-bottom:10px;">${g.friends.length ? g.friends.map(fn => `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>${fn}</span><div style="display:flex;gap:5px;"><button onclick="g.chatTarget='${fn.replace(/'/g, "")}';g.tab='chat';save();draw(true);" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#a855f7;color:#fff;font-weight:800;font-size:11px;">Chat</button><button onclick="sendMatchRequest('${fn.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#22c55e;color:#090d16;font-weight:900;font-size:11px;">Davet At</button></div></div>`).join("") : `<div style="color:#94a3b8;font-size:11px;">Henüz arkadaş yok.</div>`}</div>
         <div style="font-weight:900;margin-bottom:6px;color:#4ade80;">Şu An Aktif Oyuncular (${realOnline.length})</div>
         ${realOnline.length ? realOnline.map(p => {
           const isFr = g.friends.some(x => x.toLowerCase() === p.username.toLowerCase());
-          return `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>🟢 ${p.username} <span style="color:#94a3b8;font-size:10px;">(Ar.${p.arena || 1}${p.lobbyCode ? " • " + p.lobbyCode : ""})</span></span><div style="display:flex;gap:5px;">${!isFr ? `<button onclick="sendFriendRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:800;font-size:11px;">Arkadaş Ekle</button>` : `<span style="color:#94a3b8;font-size:11px;">Arkadaş</span>`}<button onclick="g.chatTarget='${p.username.replace(/'/g, "")}';g.tab='chat';save();draw();" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#a855f7;color:#fff;font-weight:800;font-size:11px;">Chat</button><button onclick="sendMatchRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#facc15;color:#090d16;font-weight:800;font-size:11px;">Davet At</button></div></div>`;
+          return `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>🟢 ${p.username} <span style="color:#94a3b8;font-size:10px;">(Ar.${p.arena || 1}${p.lobbyCode ? " • " + p.lobbyCode : ""})</span></span><div style="display:flex;gap:5px;">${!isFr ? `<button onclick="sendFriendRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:800;font-size:11px;">Arkadaş Ekle</button>` : `<span style="color:#94a3b8;font-size:11px;">Arkadaş</span>`}<button onclick="g.chatTarget='${p.username.replace(/'/g, "")}';g.tab='chat';save();draw(true);" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#a855f7;color:#fff;font-weight:800;font-size:11px;">Chat</button><button onclick="sendMatchRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#facc15;color:#090d16;font-weight:800;font-size:11px;">Davet At</button></div></div>`;
         }).join("") : `<div style="color:#94a3b8;font-size:11px;">Şu an aktif başka oyuncu yok.</div>`}
       </div>
     ` : ""}
@@ -834,14 +840,14 @@ function draw() {
       <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <b style="color:#c084fc;font-size:13px;">Oyun İçi İletişim / Chat</b>
-          <button onclick="syncCloudPresence(false).then(()=>pollCloudSignals()).then(()=>draw());" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:900;font-size:10px;">Yenile</button>
+          <button onclick="syncCloudPresence(false).then(()=>pollCloudSignals()).then(()=>draw(true));" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:900;font-size:10px;">Yenile</button>
         </div>
         <div style="margin-bottom:8px;">
           <input value="${g.chatTarget}" oninput="g.chatTarget=this.value;save();" placeholder="Konuşulacak kişinin username'i" style="width:100%;padding:7px 9px;border-radius:9px;border:2px solid #090d16;background:#090d16;color:#facc15;font-weight:800;font-size:12px;box-sizing:border-box;" />
         </div>
         ${(realOnline.length || g.friends.length) ? `
           <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;">
-            ${[...new Map([...realOnline.map(p => [p.username.toLowerCase(), p.username]), ...g.friends.map(fn => [fn.toLowerCase(), fn])]).values()].map(nick => `<button onclick="g.chatTarget='${nick.replace(/'/g, "")}';save();draw();" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;font-size:11px;font-weight:800;background:${g.chatTarget.toLowerCase()===nick.toLowerCase()?"#facc15":"#090d16"};color:${g.chatTarget.toLowerCase()===nick.toLowerCase()?"#090d16":"#e2e8f0"};">${nick}</button>`).join("")}
+            ${[...new Map([...realOnline.map(p => [p.username.toLowerCase(), p.username]), ...g.friends.map(fn => [fn.toLowerCase(), fn])]).values()].map(nick => `<button onclick="g.chatTarget='${nick.replace(/'/g, "")}';save();draw(true);" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;font-size:11px;font-weight:800;background:${g.chatTarget.toLowerCase()===nick.toLowerCase()?"#facc15":"#090d16"};color:${g.chatTarget.toLowerCase()===nick.toLowerCase()?"#090d16":"#e2e8f0"};">${nick}</button>`).join("")}
           </div>
         ` : ""}
         <div style="background:#090d16;border:2px solid #1e293b;border-radius:10px;padding:8px;max-height:210px;overflow-y:auto;margin-bottom:8px;">
@@ -858,17 +864,17 @@ function draw() {
       <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <span>3. Arena Özel Silah (150₺ + 2 Elmas)</span>
-          <button onclick="if(g.arena<3||g.coins<150||(!g.vipGems&&g.gems<2)){g.status='Şartlar eksik';return draw();}g.coins-=150;if(!g.vipGems)g.gems-=2;save();g.status='Silah alındı!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#38bdf8;color:#090d16;font-weight:900;">Al</button>
+          <button onclick="if(g.arena<3||g.coins<150||(!g.vipGems&&g.gems<2)){g.status='Şartlar eksik';return draw(true);}g.coins-=150;if(!g.vipGems)g.gems-=2;save();g.status='Silah alındı!';draw(true);" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#38bdf8;color:#090d16;font-weight:900;">Al</button>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <span>Silah +4 Yükseltme</span>
-          <button onclick="g.items.weapon.frag=Math.min(32,g.items.weapon.frag+4);save();g.status='+4 Yükseltme eklendi!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#facc15;color:#090d16;font-weight:900;">Al</button>
+          <button onclick="g.items.weapon.frag=Math.min(32,g.items.weapon.frag+4);save();g.status='+4 Yükseltme eklendi!';draw(true);" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#facc15;color:#090d16;font-weight:900;">Al</button>
         </div>
       </div>
     ` : ""}
 
     <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:7px;border-radius:14px;">
-      ${[["lobby","Lobi"],["eq","Efsun"],["social","Online"],["chat","Chat"],["shop","Mağaza"]].map(([k,l]) => `<button onclick="g.tab='${k}';save();draw();" style="padding:8px 2px;border:2px solid #090d16;border-radius:9px;font-weight:900;font-size:10px;background:${g.tab===k?"#facc15":"#090d16"};color:${g.tab===k?"#090d16":"#f8fafc"};">${l}</button>`).join("")}
+      ${[["lobby","Lobi"],["eq","Efsun"],["social","Online"],["chat","Chat"],["shop","Mağaza"]].map(([k,l]) => `<button onclick="g.tab='${k}';save();draw(true);" style="padding:8px 2px;border:2px solid #090d16;border-radius:9px;font-weight:900;font-size:10px;background:${g.tab===k?"#facc15":"#090d16"};color:${g.tab===k?"#090d16":"#f8fafc"};">${l}</button>`).join("")}
     </div>
   `;
 }
@@ -876,10 +882,11 @@ function draw() {
 window.addEventListener("beforeunload", () => { save(); syncCloudPresence(true); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { save(); syncCloudPresence(true); }
-  else { syncCloudPresence(false); pollCloudSignals(); draw(); }
+  else { syncCloudPresence(false); pollCloudSignals(); draw(true); }
 });
 
 loadLastSession();
 syncCloudPresence(false);
 pollCloudSignals();
-draw();
+draw(true);
+            
