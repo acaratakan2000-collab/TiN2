@@ -200,7 +200,7 @@
     function updateSentRequestStatus(toNick, reqType, newState) {
       const idx = g.sentRequests.findIndex(r => r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType);
       if (idx >= 0) g.sentRequests[idx].state = newState;
-            }
+      }
         function pollSignals() {
       const myNick = (g.username || "").trim().toLowerCase();
       if (!myNick) return;
@@ -391,7 +391,7 @@
       g.notice = { item: it.name, list: [a1, ...(a2 ? [a2] : []), ...(a3 ? [a3] : [])] };
       g.status = `${it.name} efsunlandı!`;
       save(); draw();
-          }
+                                    }
         let simLoop = null, botTick = 0;
     if (bus) bus.onmessage = () => pollSignals();
     setInterval(() => { touchOnlinePresence(); pollSignals(); }, 900);
@@ -604,7 +604,7 @@
           </div>
         </div>
       `;
-                                                   }
+        }
         function renderTopMatchBanner() {
       if (!g.matchInvite) return "";
       return `
