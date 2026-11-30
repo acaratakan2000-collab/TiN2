@@ -86,6 +86,7 @@
       coins: 2500,
       gems: 0,
       scrolls: 5,
+      particles: 4,
       slot: "weapon",
       notice: null,
       status: "Hazır! User adını ve mailini girip Giriş yap.",
@@ -104,7 +105,7 @@
       ownedTiers: { weapon: 1, helmet: 1, belt: 1, boots: 1 }
     };
 
-    const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v14") : null;
+    const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v15") : null;
         function isVipUser() { return g.user === VIP; }
     function rollRate() {
       if (isVipUser()) return 15;
@@ -132,13 +133,23 @@
       const extraFrag = Math.max(0, (w.frag || 1) - 1);
       return (w.dmg || 35) + (lv - 1) * 12 + extraFrag * 3;
     }
+    function helmetDefensePct() {
+      if (!g.equipped.helmet) return 0;
+      const lv = plusLvOf(g.items.helmet.frag);
+      return Math.min(28, (lv - 1) * 4);
+    }
+    function beltDefensePct() {
+      if (!g.equipped.belt) return 0;
+      const lv = plusLvOf(g.items.belt.frag);
+      return Math.min(28, (lv - 1) * 4);
+    }
     function curRange() {
       const w = g.items.weapon;
       return (w.range || 34) + (plusLvOf(w.frag) - 1) * 2 + (g.aim ? 9 : 0);
     }
     function curStep() {
-      const bootBonus = g.equipped.boots ? Math.min(0.24, (plusLvOf(g.items.boots.frag) - 1) * 0.03) : 0;
-      const base = Math.min(0.85, 0.58 + bootBonus);
+      const bootBonus = g.equipped.boots ? Math.min(0.28, (plusLvOf(g.items.boots.frag) - 1) * 0.04) : 0;
+      const base = Math.min(0.9, 0.58 + bootBonus);
       return g.crouch ? base * 0.6 : base;
     }
     function parseEnchantPercent(txt) {
@@ -164,10 +175,11 @@
         g.gems = 999999;
         g.coins = Math.max(g.coins, 5000);
         g.scrolls = Math.max(g.scrolls, 100);
+        g.particles = Math.max(g.particles || 0, 50);
       }
     }
-    function getDirectory() { try { return JSON.parse(localStorage.getItem("tin2_online_directory_v14") || "{}"); } catch (e) { return {}; } }
-    function setDirectory(dir) { localStorage.setItem("tin2_online_directory_v14", JSON.stringify(dir)); }
+    function getDirectory() { try { return JSON.parse(localStorage.getItem("tin2_online_directory_v15") || "{}"); } catch (e) { return {}; } }
+    function setDirectory(dir) { localStorage.setItem("tin2_online_directory_v15", JSON.stringify(dir)); }
     function touchOnlinePresence() {
       const nick = (g.username || "").trim();
       if (!nick) return;
@@ -189,8 +201,8 @@
       const myNick = (g.username || "").trim().toLowerCase();
       return Object.values(dir).filter(p => p && p.username && p.username.trim().toLowerCase() !== myNick && (now - (p.lastSeen || 0)) < 1000 * 60 * 60 * 24).sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
     }
-    function getSignals() { try { return JSON.parse(localStorage.getItem("tin2_signals_v14") || "[]"); } catch (e) { return []; } }
-    function setSignals(list) { localStorage.setItem("tin2_signals_v14", JSON.stringify(list)); }
+    function getSignals() { try { return JSON.parse(localStorage.getItem("tin2_signals_v15") || "[]"); } catch (e) { return []; } }
+    function setSignals(list) { localStorage.setItem("tin2_signals_v15", JSON.stringify(list)); }
     function pushSignal(sig) {
       const list = getSignals();
       list.push({ ...sig, id: Date.now() + "_" + Math.random().toString(36).slice(2, 7) });
@@ -249,24 +261,24 @@
     }
 
     function profilePayload(mailKey) {
-      return { user: mailKey, username: (g.username || "ATTO").trim() || "ATTO", friends: g.friends, friendInbox: g.friendInbox, sentRequests: g.sentRequests, messages: g.messages, vipGems: g.vipGems, mode: g.mode, arena: g.arena, wins: g.wins, coins: g.coins, gems: g.gems, scrolls: g.scrolls, slot: g.slot, status: g.status, items: g.items, equipped: g.equipped, ownedTiers: g.ownedTiers };
+      return { user: mailKey, username: (g.username || "ATTO").trim() || "ATTO", friends: g.friends, friendInbox: g.friendInbox, sentRequests: g.sentRequests, messages: g.messages, vipGems: g.vipGems, mode: g.mode, arena: g.arena, wins: g.wins, coins: g.coins, gems: g.gems, scrolls: g.scrolls, particles: g.particles, slot: g.slot, status: g.status, items: g.items, equipped: g.equipped, ownedTiers: g.ownedTiers };
     }
 
     function save() {
       const cleanNick = (g.username || "ATTO").trim() || "ATTO";
       g.username = cleanNick;
-      localStorage.setItem("tin2_active_session_v14", JSON.stringify({ user: g.user, loggedIn: g.loggedIn, username: cleanNick, tab: g.tab }));
-      if (g.user) { applyVip(g.user); localStorage.setItem("tin2_account_v14_" + g.user, JSON.stringify(profilePayload(g.user))); }
+      localStorage.setItem("tin2_active_session_v15", JSON.stringify({ user: g.user, loggedIn: g.loggedIn, username: cleanNick, tab: g.tab }));
+      if (g.user) { applyVip(g.user); localStorage.setItem("tin2_account_v15_" + g.user, JSON.stringify(profilePayload(g.user))); }
       touchOnlinePresence();
     }
 
     function loadLastSession() {
       try {
-        const sessRaw = localStorage.getItem("tin2_active_session_v14");
+        const sessRaw = localStorage.getItem("tin2_active_session_v15");
         if (!sessRaw) return;
         const sess = JSON.parse(sessRaw);
         if (sess.user) {
-          const accRaw = localStorage.getItem("tin2_account_v14_" + sess.user);
+          const accRaw = localStorage.getItem("tin2_account_v15_" + sess.user);
           if (accRaw) {
             const acc = JSON.parse(accRaw);
             Object.assign(g, acc, { user: sess.user, loggedIn: !!sess.loggedIn, tab: sess.tab || "lobby", username: sess.username || acc.username || "ATTO", match: false, liveOpponent: null, shotLine: null, joyDx: 0, joyDy: 0, joyActive: false });
@@ -279,13 +291,13 @@
     function login() {
       const m = (g.mailInput || "").trim().toLowerCase();
       if (!m || !m.includes("@")) { g.status = "Geçerli bir mail adresi gir."; return draw(); }
-      const raw = localStorage.getItem("tin2_account_v14_" + m);
+      const raw = localStorage.getItem("tin2_account_v15_" + m);
       const typedNick = (g.username || "").trim();
       if (raw) {
         const savedAcc = JSON.parse(raw);
-        Object.assign(g, { friends: [], friendInbox: [], sentRequests: [], messages: [], vipGems: false, mode: "2v2", arena: 1, wins: 0, coins: 2500, gems: 0, scrolls: 5, slot: "weapon", items: defaultItems(), equipped: defaultEquipped(), ownedTiers: { weapon: 1, helmet: 1, belt: 1, boots: 1 } }, savedAcc, { user: m, loggedIn: true, username: typedNick || savedAcc.username || "ATTO", match: false, liveOpponent: null, shotLine: null, joyDx: 0, joyDy: 0, joyActive: false });
+        Object.assign(g, { friends: [], friendInbox: [], sentRequests: [], messages: [], vipGems: false, mode: "2v2", arena: 1, wins: 0, coins: 2500, gems: 0, scrolls: 5, particles: 4, slot: "weapon", items: defaultItems(), equipped: defaultEquipped(), ownedTiers: { weapon: 1, helmet: 1, belt: 1, boots: 1 } }, savedAcc, { user: m, loggedIn: true, username: typedNick || savedAcc.username || "ATTO", match: false, liveOpponent: null, shotLine: null, joyDx: 0, joyDy: 0, joyActive: false });
       } else {
-        g.user = m; g.loggedIn = true; g.username = typedNick || "ATTO"; g.friends = []; g.friendInbox = []; g.sentRequests = []; g.messages = []; g.vipGems = false; g.mode = "2v2"; g.arena = 1; g.wins = 0; g.coins = 2500; g.gems = 0; g.scrolls = 5; g.slot = "weapon"; g.items = defaultItems(); g.equipped = defaultEquipped(); g.ownedTiers = { weapon: 1, helmet: 1, belt: 1, boots: 1 };
+        g.user = m; g.loggedIn = true; g.username = typedNick || "ATTO"; g.friends = []; g.friendInbox = []; g.sentRequests = []; g.messages = []; g.vipGems = false; g.mode = "2v2"; g.arena = 1; g.wins = 0; g.coins = 2500; g.gems = 0; g.scrolls = 5; g.particles = 4; g.slot = "weapon"; g.items = defaultItems(); g.equipped = defaultEquipped(); g.ownedTiers = { weapon: 1, helmet: 1, belt: 1, boots: 1 };
       }
       applyVip(m);
       g.status = m === VIP ? `${g.username} VIP girişi yapıldı: tüm özelliklerin kalıcı kayıtlı!` : `${g.username} hesabı yüklendi. Özelliklerin sabit kalır.`;
@@ -356,6 +368,22 @@
       g.status = `${hostNick} maç davetini reddettin.`;
       save(); draw();
     }
+    function upgradeSlotItem(slotKey) {
+      const it = g.items[slotKey];
+      if (!it) return;
+      if (plusLvOf(it.frag) >= 8 && (it.frag || 1) >= 29) {
+        g.status = `${it.name} zaten maksimum +8 seviyede!`;
+        return draw();
+      }
+      if ((g.particles || 0) <= 0) {
+        g.status = "Yükseltme için Parçacık yok! Mağazadan 1200₺ ile Parçacık al.";
+        return draw();
+      }
+      g.particles -= 1;
+      it.frag = Math.min(29, (it.frag || 1) + 1);
+      g.status = `${it.name} yükseltildi! Yeni seviye: +${plusLvOf(it.frag)} (Kalan Parçacık: ${g.particles})`;
+      save(); draw();
+    }
     function buyShopTier(slotKey) {
       const curOwned = g.ownedTiers[slotKey] || 1;
       const nextTier = SHOP_TIERS[slotKey].find(t => t.lv === curOwned + 1);
@@ -374,8 +402,8 @@
     function buyParticle1200() {
       if (g.coins < 1200) { g.status = "Parçacık için 1200₺ lazım!"; return draw(); }
       g.coins -= 1200;
-      g.items[g.slot].frag += 1;
-      g.status = `${g.items[g.slot].name} için 1200₺ karşılığında Parçacık eklendi (+${plusLvOf(g.items[g.slot].frag)} Lv)!`;
+      g.particles = (g.particles || 0) + 1;
+      g.status = `1200₺ karşılığında +1 Parçacık alındı (Toplam Parçacık: ${g.particles})!`;
       save(); draw();
     }
     function enchant() {
@@ -391,7 +419,7 @@
       g.notice = { item: it.name, list: [a1, ...(a2 ? [a2] : []), ...(a3 ? [a3] : [])] };
       g.status = `${it.name} efsunlandı!`;
       save(); draw();
-                                    }
+        }
         let simLoop = null, botTick = 0;
     if (bus) bus.onmessage = () => pollSignals();
     setInterval(() => { touchOnlinePresence(); pollSignals(); }, 900);
@@ -472,8 +500,8 @@
         const rE = traceFrontShot(shooter.x, shooter.y, shooter.angle, 42, aliveAllies);
         if (rE.hitType === "target" && rE.unit) {
           const isMe = !!rE.unit.isPlayer;
-          const red = isMe ? Math.min(0.6, (g.equipped.helmet ? (plusLvOf(g.items.helmet.frag) - 1) * 0.03 : 0) + (g.equipped.belt ? (plusLvOf(g.items.belt.frag) - 1) * 0.03 : 0) + (g.crouch ? 0.25 : 0)) : 0;
-          const d = Math.max(12, Math.round((30 + g.arena * 3) * (1 - red)));
+          const totalDef = isMe ? Math.min(0.65, (helmetDefensePct() + beltDefensePct()) / 100 + (g.crouch ? 0.2 : 0)) : 0;
+          const d = Math.max(10, Math.round((30 + g.arena * 3) * (1 - totalDef)));
           rE.unit.hp = Math.max(0, rE.unit.hp - d);
           g.shotLine = { x1: shooter.x, y1: shooter.y, x2: rE.x, y2: rE.y, color: "#ff4d6d" };
           if (isMe) g.status = `${shooter.name} sana -${d} dmage vurdu!`;
@@ -546,9 +574,8 @@
         g.status = `KAYBETTİN! Galibiyet -1 (${g.wins}/${needWins()})`;
       }
       save(); draw();
-    }
-
-    function renderCharacterPreview() {
+        }
+        function renderCharacterPreview() {
       const wCol = g.equipped.weapon ? g.items.weapon.color : "#475569";
       const hCol = g.equipped.helmet ? g.items.helmet.color : "#334155";
       const bCol = g.equipped.belt ? g.items.belt.color : "#334155";
@@ -567,9 +594,9 @@
           </svg>
           <div style="flex:1;font-size:11px;">
             <div style="font-weight:900;color:#facc15;font-size:13px;margin-bottom:4px;">${g.username || "ATTO"} Karakteri</div>
-            <div>Silah: <b>${g.equipped.weapon ? g.items.weapon.name : "Çıkarıldı"}</b></div>
-            <div>Kask: <b>${g.equipped.helmet ? g.items.helmet.name : "Çıkarıldı"}</b> • Kemer: <b>${g.equipped.belt ? g.items.belt.name : "Çıkarıldı"}</b></div>
-            <div>Bot: <b>${g.equipped.boots ? g.items.boots.name : "Çıkarıldı"}</b></div>
+            <div>Silah (+${plusLvOf(g.items.weapon.frag)}): <b>${g.equipped.weapon ? g.items.weapon.name : "Çıkarıldı"}</b></div>
+            <div>Kask (+${plusLvOf(g.items.helmet.frag)}): <b>${g.equipped.helmet ? g.items.helmet.name : "Çıkarıldı"}</b></div>
+            <div>Kemer (+${plusLvOf(g.items.belt.frag)}): <b>${g.equipped.belt ? g.items.belt.name : "Çıkarıldı"}</b> • Bot (+${plusLvOf(g.items.boots.frag)}): <b>${g.equipped.boots ? g.items.boots.name : "Çıkarıldı"}</b></div>
           </div>
         </div>
       `;
@@ -604,8 +631,9 @@
           </div>
         </div>
       `;
-        }
-        function renderTopMatchBanner() {
+    }
+
+    function renderTopMatchBanner() {
       if (!g.matchInvite) return "";
       return `
         <div style="background:linear-gradient(180deg,#1d4ed8,#1e3a8a);border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;padding:10px;border-radius:12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
@@ -617,8 +645,7 @@
         </div>
       `;
     }
-
-    function draw() {
+        function draw() {
       const root = document.getElementById("app");
       if (!root) return;
       const topBanner = renderTopMatchBanner();
@@ -641,28 +668,21 @@
           <div style="position:relative;height:560px;background:radial-gradient(circle at 50% 50%, #2563eb 0%, #1d4ed8 65%, #1e3a8a 100%);border:3px solid #090d16;box-shadow:0 4px 0 #090d16;border-radius:18px;overflow:hidden;margin-bottom:10px;">
             <div style="position:absolute;inset:-25%;width:150%;height:150%;transform:translate(${camTx}%, ${camTy}%) rotate(${camRot}deg);transform-origin:50% 50%;">
               <div style="position:absolute;left:50%;top:50%;width:170px;height:170px;border-radius:50%;border:4px solid rgba(255,255,255,0.22);transform:translate(-50%,-50%);pointer-events:none;"></div>
-              ${TREES.map(t => `
-                <div style="position:absolute;left:${t.x}%;top:${t.y}%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;">
-                  <div style="width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#4ade80,#15803d);border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;"></div>
-                </div>
-              `).join("")}
+              ${TREES.map(t => `<div style="position:absolute;left:${t.x}%;top:${t.y}%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;"><div style="width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#4ade80,#15803d);border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;"></div></div>`).join("")}
               ${COVERS.map(c => `<div style="position:absolute;left:${c.x}%;top:${c.y}%;width:${c.w}%;height:${c.h}%;background:linear-gradient(180deg,#f59e0b,#d97706);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:900;color:#090d16;z-index:2;">${c.label}</div>`).join("")}
               ${g.shotLine ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;"><line x1="${g.shotLine.x1}" y1="${g.shotLine.y1}" x2="${g.shotLine.x2}" y2="${g.shotLine.y2}" stroke="${g.shotLine.color}" stroke-width="1.3" stroke-linecap="round" /></svg>` : ""}
               ${g.enemies.map(e => drawFighter(e, false)).join("")}
               ${g.allies.map(a => drawFighter(a, true)).join("")}
             </div>
           </div>
-
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
             <div onpointerdown="onJoyDown(event)" onpointermove="onJoyMove(event)" style="position:relative;width:112px;height:112px;border-radius:50%;background:radial-gradient(circle,#1e293b,#0f172a);border:3px solid #090d16;box-shadow:0 4px 0 #090d16;touch-action:none;flex-shrink:0;">
               <div style="position:absolute;left:50%;top:50%;width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fde047,#f59e0b);border:2.5px solid #090d16;transform:translate(calc(-50% + ${knobX}px), calc(-50% + ${knobY}px));pointer-events:none;box-shadow:0 3px 0 #090d16;"></div>
             </div>
-
             <div style="display:flex;flex-direction:column;gap:7px;">
               <button onclick="g.aim=!g.aim;draw();" style="padding:8px 12px;background:${g.aim?"#facc15":"#1e293b"};color:${g.aim?"#090d16":"#fff"};border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;font-size:11px;">NİŞAN</button>
               <button onclick="g.crouch=!g.crouch;draw();" style="padding:8px 12px;background:${g.crouch?"#22c55e":"#1e293b"};color:${g.crouch?"#090d16":"#fff"};border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;font-size:11px;">EĞİL</button>
             </div>
-
             <button onclick="fire()" style="width:94px;height:94px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ff4d6d,#e11d48);color:#fff;border:3px solid #090d16;box-shadow:0 4px 0 #090d16;font-weight:900;font-size:12px;flex-shrink:0;line-height:1.15;">ATEŞ<br><span style="font-size:10px;">${weaponBaseDmage()}</span></button>
           </div>
         `;
@@ -677,6 +697,14 @@
       const nextShopHelmet = SHOP_TIERS.helmet.find(t => t.lv === (g.ownedTiers.helmet || 1) + 1);
       const nextShopBelt = SHOP_TIERS.belt.find(t => t.lv === (g.ownedTiers.belt || 1) + 1);
       const nextShopBoots = SHOP_TIERS.boots.find(t => t.lv === (g.ownedTiers.boots || 1) + 1);
+
+      const slotStatText = g.slot === "weapon"
+        ? `Güncel dmage: ${weaponBaseDmage()} • Menzil: ${curRange()}br`
+        : g.slot === "helmet"
+          ? `Kask Savunması: +%${helmetDefensePct()} Hasar Azaltma`
+          : g.slot === "belt"
+            ? `Kemer Koruması: +%${beltDefensePct()} Hasar Azaltma`
+            : `Bot Hızı: ${curStep().toFixed(2)} birim/adım`;
 
       root.innerHTML = `
         ${topBanner}
@@ -694,8 +722,11 @@
               <button onclick="save();g.loggedIn=false;g.mailInput='';draw();" style="padding:4px 8px;border:2px solid #334155;border-radius:7px;background:#1e293b;color:#f8fafc;font-size:11px;font-weight:800;">Hesap Değiştir</button>
             </div>
           `}
-          <div style="display:flex;justify-content:space-between;font-size:12px;background:#090d16;padding:8px;border-radius:10px;margin-bottom:8px;font-weight:800;">
-            <span>Para: <b style="color:#facc15;">${g.coins}₺</b></span><span>Elmas: <b style="color:#38bdf8;">${gemView}</b></span><span>Efsun: <b style="color:#e879f9;">${g.scrolls}</b></span>
+          <div style="display:flex;justify-content:space-between;font-size:11px;background:#090d16;padding:8px;border-radius:10px;margin-bottom:8px;font-weight:800;">
+            <span>Para: <b style="color:#facc15;">${g.coins}₺</b></span>
+            <span>Parçacık: <b style="color:#4ade80;">${g.particles || 0}</b></span>
+            <span>Elmas: <b style="color:#38bdf8;">${gemView}</b></span>
+            <span>Efsun: <b style="color:#e879f9;">${g.scrolls}</b></span>
           </div>
           <div style="font-size:12px;color:#fef08a;background:#1e293b;border:2px solid #090d16;padding:8px;border-radius:10px;font-weight:700;">${g.status}</div>
         </div>
@@ -728,9 +759,12 @@
             <div style="display:flex;gap:4px;margin-bottom:8px;">
               ${[["weapon","Silah"],["helmet","Kask"],["belt","Kemer"],["boots","Bot"]].map(([k,l]) => `<button onclick="g.slot='${k}';draw();" style="flex:1;padding:7px;border:2px solid #090d16;border-radius:8px;font-size:11px;font-weight:900;background:${g.slot===k?"#facc15":"#1e293b"};color:${g.slot===k?"#090d16":"#fff"};">${l}</button>`).join("")}
             </div>
-            <div style="font-weight:900;font-size:13px;">${it.name} • +${plusLv} Seviye (Max +8 • Yükseltme: ${it.frag})</div>
-            <div style="font-size:11px;color:#cbd5e1;margin-bottom:8px;">${g.slot === "weapon" ? ("Güncel dmage: " + weaponBaseDmage() + " • ") : ""}Durum: ${g.equipped[g.slot] ? "Karaktere Giydirilmiş" : "Çıkarılmış"}</div>
-            <button onclick="g.equipped[g.slot]=!g.equipped[g.slot];save();draw();" style="width:100%;padding:8px;border:2px solid #090d16;border-radius:9px;background:#38bdf8;color:#090d16;font-weight:900;font-size:12px;margin-bottom:8px;">${g.equipped[g.slot] ? "Karakterden Çıkar" : "Karaktere Giydir"}</button>
+            <div style="font-weight:900;font-size:13px;">${it.name} • +${plusLv} Seviye (Max +8 • Yükseltme: ${it.frag}/29)</div>
+            <div style="font-size:11px;color:#cbd5e1;margin-bottom:8px;">${slotStatText} • ${g.equipped[g.slot] ? "Giydirilmiş" : "Çıkarılmış"}</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+              <button onclick="upgradeSlotItem('${g.slot}')" style="padding:8px;border:2px solid #090d16;border-radius:9px;background:#22c55e;color:#090d16;font-weight:900;font-size:11px;">Parçacık ile Yükselt (${g.particles || 0})</button>
+              <button onclick="g.equipped[g.slot]=!g.equipped[g.slot];save();draw();" style="padding:8px;border:2px solid #090d16;border-radius:9px;background:#38bdf8;color:#090d16;font-weight:900;font-size:11px;">${g.equipped[g.slot] ? "Karakterden Çıkar" : "Karaktere Giydir"}</button>
+            </div>
             <div style="font-size:12px;margin-bottom:8px;">
               <div>1. Efsun (Açık): <span style="color:#e879f9;font-weight:800;">${it.d1 || "Boş"}</span></div>
               <div>2. Efsun (${slot2Unlocked() ? "Açık" : "6. Arenaya Kadar Kilitli"}): <span style="color:#e879f9;font-weight:800;">${slot2Unlocked() ? (it.d2 || "Boş") : "Kilitli (Ar.6)"}</span></div>
@@ -784,7 +818,7 @@
         ${g.tab === "shop" ? `
           <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;background:#090d16;padding:7px 9px;border-radius:9px;">
-              <span>Parçacık (1200₺)</span>
+              <span>Parçacık (1200₺ • Mevcut: ${g.particles || 0})</span>
               <button onclick="buyParticle1200()" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#e879f9;color:#090d16;font-weight:900;">1200₺ Al</button>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;background:#090d16;padding:7px 9px;border-radius:9px;">
@@ -792,4 +826,5 @@
               ${nextShopWeapon ? `<button onclick="buyShopTier('weapon')" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#facc15;color:#090d16;font-weight:900;">Al</button>` : ""}
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;background:#090d16;padding:7px 9px;border-radius:9px;">
-              <span>${nextShopHelm
+              <span>${nextShopHelmet ? (nextShopHelmet.name + " (Lv " + nextShopHelmet.lv + " • " + nextShopHelmet.cost + "₺)") : "Kask Max Seviye"}</span>
+              ${nextShopHelmet ? `<button onclick="buyShopTier('helmet')" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:900;">Al</bu
