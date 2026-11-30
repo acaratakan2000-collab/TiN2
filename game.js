@@ -81,7 +81,6 @@ const g = {
   enemies: [],
   items: defaultItems()
 };
-
 const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v15") : null;
 function isVipUser() { return g.user === VIP; }
 function ensureStarterGems() { if (!g.vipGems && (typeof g.gems !== "number" || g.gems < STARTER_GEMS)) g.gems = STARTER_GEMS; }
@@ -240,8 +239,9 @@ function pushSignal(sig) {
 function updateSentRequestStatus(toNick, reqType, newState) {
   const idx = g.sentRequests.findIndex(r => r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType);
   if (idx >= 0) g.sentRequests[idx].state = newState;
-    }
-    function profilePayload(mailKey) {
+}
+
+function profilePayload(mailKey) {
   ensureStarterGems();
   return {
     user: mailKey, username: (g.username || "ATTO").trim() || "ATTO", friends: g.friends, friendInbox: g.friendInbox,
@@ -290,8 +290,7 @@ function login() {
   g.status = m === VIP ? `${g.username} VIP girişi yapıldı: ∞ Elmas, +%15 Efsun!` : `${g.username} hesabı yüklendi (${g.gems} Elmas aktif).`;
   save(); syncCloudPresence(false); pollCloudSignals(); draw();
 }
-
-function createOrJoinLobby() {
+  function createOrJoinLobby() {
   const code = (g.lobbyCode || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
   g.joinedLobbyCode = code || ("ODA-" + Math.floor(1000 + Math.random() * 9000));
   g.lobbyCode = g.joinedLobbyCode;
@@ -746,39 +745,4 @@ function draw() {
         <div style="margin-bottom:10px;">${g.friends.length ? g.friends.map(fn => `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>${fn}</span><button onclick="sendMatchRequest('${fn.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#22c55e;color:#090d16;font-weight:900;font-size:11px;">Maç Daveti At</button></div>`).join("") : `<div style="color:#94a3b8;font-size:11px;">Henüz arkadaş yok.</div>`}</div>
         <div style="font-weight:900;margin-bottom:6px;color:#4ade80;">Şu An Aktif Oyuncular (${realOnline.length})</div>
         ${realOnline.length ? realOnline.map(p => {
-          const isFr = g.friends.som              const isFr = g.friends.some(x => x.toLowerCase() === p.username.toLowerCase());
-              return `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>🟢 ${p.username} <span style="color:#94a3b8;font-size:10px;">(Ar.${p.arena || 1}${p.lobbyCode ? " • " + p.lobbyCode : ""})</span></span><div style="display:flex;gap:5px;">${!isFr ? `<button onclick="sendFriendRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:800;font-size:11px;">Arkadaş Ekle</button>` : `<span style="color:#94a3b8;font-size:11px;">Arkadaş</span>`}<button onclick="sendMatchRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#facc15;color:#090d16;font-weight:800;font-size:11px;">Davet At</button></div></div>`;
-            }).join("") : `<div style="color:#94a3b8;font-size:11px;">Şu an aktif başka oyuncu yok.</div>`}
-          </div>
-        ` : ""}
-
-        ${g.tab === "shop" ? `
-          <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <span>3. Arena Özel Silah (150₺ + 2 Elmas)</span>
-              <button onclick="if(g.arena<3||g.coins<150||(!g.vipGems&&g.gems<2)){g.status='Şartlar eksik';return draw();}g.coins-=150;if(!g.vipGems)g.gems-=2;save();g.status='Silah alındı!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#38bdf8;color:#090d16;font-weight:900;">Al</button>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span>Silah +4 Yükseltme</span>
-              <button onclick="g.items.weapon.frag=Math.min(32,g.items.weapon.frag+4);save();g.status='+4 Yükseltme eklendi!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#facc15;color:#090d16;font-weight:900;">Al</button>
-            </div>
-          </div>
-        ` : ""}
-
-        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:7px;border-radius:14px;">
-          ${[["lobby","Lobi"],["eq","Efsun"],["social","Online"],["shop","Mağaza"]].map(([k,l]) => `<button onclick="g.tab='${k}';save();draw();" style="padding:8px 4px;border:2px solid #090d16;border-radius:9px;font-weight:900;font-size:11px;background:${g.tab===k?"#facc15":"#090d16"};color:${g.tab===k?"#090d16":"#f8fafc"};">${l}</button>`).join("")}
-        </div>
-      `;
-    }
-
-    window.addEventListener("beforeunload", () => { save(); syncCloudPresence(true); });
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) { save(); syncCloudPresence(true); }
-      else { syncCloudPresence(false); pollCloudSignals(); draw(); }
-    });
-
-    loadLastSession();
-    syncCloudPresence(false);
-    pollCloudSignals();
-    draw();
-    
+          const isFr = g.friends.som
