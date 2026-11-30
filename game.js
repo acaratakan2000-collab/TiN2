@@ -1,6 +1,8 @@
 const VIP = "acaratakan2000@gmail.com";
 const STARTER_GEMS = 10;
 const ACTIVE_TTL_MS = 25000;
+const SUPABASE_URL = "https://uqhzlwjimikcnninykbt.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_0WQlc-k7iLQHm2VmrxBI5Q_CFlrGVwR";
 const STATS = ["Yakın Savunma", "Menzil Savunma", "Kritik Direnç", "Sersem Direnç", "Zırh Koruma", "Efsun Vuruşu"];
 const WEIGHTS = [[1,16],[2,15],[3,14],[4,13],[5,11],[6,9],[7,7],[8,5],[9,3],[10,2],[11,1.5],[12,1],[13,0.6],[14,0.35],[15,0.2]];
 const COVERS = [
@@ -8,6 +10,27 @@ const COVERS = [
   { x: 67, y: 50, w: 17, h: 6.5, label: "SİPER" },
   { x: 42, y: 38, w: 16, h: 6, label: "SİPER" }
 ];
+
+function hasSupabaseConfig() {
+  return SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("BURAYA_") && SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.includes("BURAYA_");
+}
+
+async function sbFetch(path, options = {}) {
+  if (!hasSupabaseConfig()) return null;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...options,
+    headers: {
+      "apikey": SUPABASE_ANON_KEY,
+      "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+      "Content-Type": "application/json",
+      "Prefer": options.prefer || "resolution=merge-duplicates,return=representation",
+      ...(options.headers || {})
+    }
+  });
+  if (!res.ok) return null;
+  const txt = await res.text();
+  return txt ? JSON.parse(txt) : [];
+}
 
 function defaultItems() {
   return {
@@ -25,6 +48,7 @@ const g = {
   msgInput: "",
   lobbyCode: "",
   joinedLobbyCode: "",
+  remoteOnline: [],
   friends: [],
   friendInbox: [],
   sentRequests: [],
@@ -58,16 +82,9 @@ const g = {
   items: defaultItems()
 };
 
-const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v14") : null;
-
+const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v15") : null;
 function isVipUser() { return g.user === VIP; }
-
-function ensureStarterGems() {
-  if (!g.vipGems && (typeof g.gems !== "number" || g.gems < STARTER_GEMS)) {
-    g.gems = STARTER_GEMS;
-  }
-}
-
+function ensureStarterGems() { if (!g.vipGems && (typeof g.gems !== "number" || g.gems < STARTER_GEMS)) g.gems = STARTER_GEMS; }
 function rollRate() {
   if (isVipUser()) return 15;
   const sum = WEIGHTS.reduce((a, b) => a + b[1], 0);
@@ -75,40 +92,13 @@ function rollRate() {
   for (const [val, w] of WEIGHTS) { r -= w; if (r <= 0) return Math.min(15, val); }
   return 1;
 }
-
-function rollAttr() {
-  const s = STATS[Math.floor(Math.random() * STATS.length)];
-  const p = rollRate();
-  return { text: `${s} +%${p}`, p, stat: s };
-}
-
+function rollAttr() { const s = STATS[Math.floor(Math.random() * STATS.length)]; const p = rollRate(); return { text: `${s} +%${p}`, p, stat: s }; }
 function needWins(a = g.arena) { return 10 + (a - 1) * 5; }
-
-function plusLvOf(frag) {
-  const steps = Math.floor(Math.max(0, (frag || 1) - 1) / 4);
-  return Math.min(8, 1 + steps);
-}
-
-function weaponBaseDmage() {
-  const lv = plusLvOf(g.items.weapon.frag);
-  const extraFrag = Math.max(0, (g.items.weapon.frag || 1) - 1);
-  return 100 + (lv - 1) * 35 + extraFrag * 6;
-}
-
+function plusLvOf(frag) { const steps = Math.floor(Math.max(0, (frag || 1) - 1) / 4); return Math.min(8, 1 + steps); }
+function weaponBaseDmage() { const lv = plusLvOf(g.items.weapon.frag); const extraFrag = Math.max(0, (g.items.weapon.frag || 1) - 1); return 100 + (lv - 1) * 35 + extraFrag * 6; }
 function curRange() { return g.items.weapon.range + (plusLvOf(g.items.weapon.frag) - 1) * 2 + (g.aim ? 9 : 0); }
-
-function curStep() {
-  const bootBonus = Math.min(0.24, (plusLvOf(g.items.boots.frag) - 1) * 0.03);
-  const base = Math.min(0.85, 0.58 + bootBonus);
-  return g.crouch ? base * 0.6 : base;
-}
-
-function parseEnchantPercent(txt) {
-  if (!txt) return 0;
-  const m = txt.match(/\+%(\d+)/);
-  return m ? parseInt(m[1], 10) : 0;
-}
-
+function curStep() { const bootBonus = Math.min(0.24, (plusLvOf(g.items.boots.frag) - 1) * 0.03); const base = Math.min(0.85, 0.58 + bootBonus); return g.crouch ? base * 0.6 : base; }
+function parseEnchantPercent(txt) { if (!txt) return 0; const m = txt.match(/\+%(\d+)/); return m ? parseInt(m[1], 10) : 0; }
 function getEnchantDmageBonus(baseDmg) {
   const w = g.items.weapon;
   let bonus = 0;
@@ -119,114 +109,87 @@ function getEnchantDmageBonus(baseDmg) {
   });
   return bonus;
 }
-
 function applyVip(m) {
-  if (m === VIP) {
-    g.vipGems = true;
-    g.gems = 999999;
-    g.coins = Math.max(g.coins, 5000);
-    g.scrolls = Math.max(g.scrolls, 100);
-  } else {
-    ensureStarterGems();
-  }
+  if (m === VIP) { g.vipGems = true; g.gems = 999999; g.coins = Math.max(g.coins, 5000); g.scrolls = Math.max(g.scrolls, 100); }
+  else { ensureStarterGems(); }
 }
 
-function getDirectory() {
-  try { return JSON.parse(localStorage.getItem("tin2_online_directory_v14") || "{}"); } catch (e) { return {}; }
-}
-
-function setDirectory(dir) {
-  localStorage.setItem("tin2_online_directory_v14", JSON.stringify(dir));
-}
-
-function removeFromDirectory(nick) {
-  const clean = (nick || "").trim().toLowerCase();
-  if (!clean) return;
-  const dir = getDirectory();
-  if (dir[clean]) {
-    delete dir[clean];
-    setDirectory(dir);
-  }
-}
-
-function touchOnlinePresence(isLeaving = false) {
+async function syncCloudPresence(isLeaving = false) {
   const nick = (g.username || "").trim();
-  if (!nick) return;
+  if (!nick || !hasSupabaseConfig()) return;
   const key = nick.toLowerCase();
-  const dir = getDirectory();
   if (isLeaving) {
-    delete dir[key];
-    setDirectory(dir);
-    if (bus) bus.postMessage({ type: "presence_leave", username: nick });
+    await sbFetch(`tin2_online?username_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
     return;
   }
-  if (!g.loggedIn && document.hidden) return;
-  dir[key] = {
-    username: nick,
-    user: g.user || "",
-    arena: g.arena,
-    mode: g.mode,
-    lobbyCode: g.joinedLobbyCode || "",
-    inMatch: !!g.match,
-    lastSeen: Date.now()
-  };
-  setDirectory(dir);
-  if (bus) bus.postMessage({ type: "presence_ping", entry: dir[key] });
-}
-
-function getRealOnlinePlayers() {
-  const dir = getDirectory();
-  const now = Date.now();
-  const myNick = (g.username || "").trim().toLowerCase();
-  const activeList = [];
-  let pruned = false;
-
-  for (const [k, p] of Object.entries(dir)) {
-    if (!p || !p.username || (now - (p.lastSeen || 0)) > ACTIVE_TTL_MS) {
-      delete dir[k];
-      pruned = true;
-      continue;
-    }
-    if (p.username.trim().toLowerCase() !== myNick) {
-      activeList.push(p);
-    }
+  await sbFetch("tin2_online", {
+    method: "POST",
+    body: JSON.stringify([{
+      username_key: key,
+      username: nick,
+      arena: g.arena,
+      mode: g.mode,
+      lobby_code: g.joinedLobbyCode || "",
+      in_match: !!g.match,
+      last_seen: Date.now()
+    }])
+  });
+  const cutoff = Date.now() - ACTIVE_TTL_MS;
+  const rows = await sbFetch(`tin2_online?last_seen=gte.${cutoff}&order=last_seen.desc`);
+  if (Array.isArray(rows)) {
+    g.remoteOnline = rows
+      .filter(r => r && r.username && r.username.trim().toLowerCase() !== key)
+      .map(r => ({ username: r.username, arena: r.arena || 1, mode: r.mode || "2v2", lobbyCode: r.lobby_code || "", inMatch: !!r.in_match, lastSeen: r.last_seen || Date.now() }));
   }
-  if (pruned) setDirectory(dir);
-  return activeList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
 }
 
-function getSignals() {
-  try { return JSON.parse(localStorage.getItem("tin2_signals_v14") || "[]"); } catch (e) { return []; }
+async function syncCloudLobby(matchActive = false) {
+  if (!g.joinedLobbyCode || !hasSupabaseConfig()) return;
+  await sbFetch("tin2_lobbies", {
+    method: "POST",
+    body: JSON.stringify([{
+      room_code: g.joinedLobbyCode,
+      host_user: g.username || "ATTO",
+      mode: g.mode,
+      arena: g.arena,
+      match_active: matchActive,
+      updated_at: Date.now()
+    }])
+  });
+  const rooms = await sbFetch(`tin2_lobbies?room_code=eq.${encodeURIComponent(g.joinedLobbyCode)}`);
+  if (Array.isArray(rooms) && rooms[0] && rooms[0].match_active && !g.match && rooms[0].host_user.toLowerCase() !== (g.username || "").toLowerCase()) {
+    g.mode = rooms[0].mode || g.mode;
+    g.arena = rooms[0].arena || g.arena;
+    startFight(rooms[0].host_user, true, g.joinedLobbyCode, true);
+  }
 }
 
-function setSignals(list) {
-  localStorage.setItem("tin2_signals_v14", JSON.stringify(list));
+async function pushCloudSignal(sig) {
+  if (!hasSupabaseConfig()) return;
+  const id = Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+  await sbFetch("tin2_signals", {
+    method: "POST",
+    body: JSON.stringify([{
+      id,
+      kind: sig.kind,
+      from_user: sig.from,
+      to_user: sig.to,
+      payload: sig,
+      created_at: Date.now()
+    }])
+  });
 }
 
-function pushSignal(sig) {
-  const list = getSignals();
-  list.push({ ...sig, id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), ts: Date.now() });
-  setSignals(list);
-  if (bus) bus.postMessage({ type: "signal", sig });
-}
-
-function updateSentRequestStatus(toNick, reqType, newState) {
-  const idx = g.sentRequests.findIndex(r => r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType);
-  if (idx >= 0) g.sentRequests[idx].state = newState;
-}
-
-function pollSignals() {
+async function pollCloudSignals() {
   const myNick = (g.username || "").trim().toLowerCase();
-  if (!myNick) return;
-  const now = Date.now();
-  const list = getSignals().filter(s => (now - (s.ts || 0)) < 1000 * 60 * 10);
-  const remaining = [];
+  if (!myNick || !hasSupabaseConfig()) return;
+  const rows = await sbFetch(`tin2_signals?or=(to_user.eq.${encodeURIComponent(myNick)},from_user.eq.${encodeURIComponent(myNick)})&order=created_at.asc`);
+  if (!Array.isArray(rows) || !rows.length) return;
   let changed = false;
-
-  for (const s of list) {
-    const toLower = (s.to || "").toLowerCase();
-    const fromLower = (s.from || "").toLowerCase();
-
+  for (const row of rows) {
+    const s = row.payload || {};
+    const toLower = (row.to_user || "").toLowerCase();
+    const fromLower = (row.from_user || "").toLowerCase();
     if (fromLower === myNick && (s.kind === "friend_accepted" || s.kind === "match_accepted" || s.kind === "match_declined")) {
       changed = true;
       if (s.kind === "friend_accepted") {
@@ -237,69 +200,54 @@ function pollSignals() {
         updateSentRequestStatus(s.to, "Maç", "Kabul Edildi");
         if (s.mode) g.mode = s.mode;
         if (s.arena) g.arena = s.arena;
-        startFight(s.to, true, s.roomCode || "");
-        continue;
+        startFight(s.to, true, s.roomCode || "", true);
       } else if (s.kind === "match_declined") {
         updateSentRequestStatus(s.to, "Maç", "Reddedildi");
         g.status = `${s.to} maç davetini reddetti.`;
       }
+      await sbFetch(`tin2_signals?id=eq.${encodeURIComponent(row.id)}`, { method: "DELETE" });
       continue;
     }
-
-    if (toLower !== myNick) {
-      remaining.push(s);
-      continue;
-    }
-
-    changed = true;
-    if (s.kind === "friend_req") {
-      if (!g.friendInbox.some(x => x.toLowerCase() === s.from.toLowerCase()) && !g.friends.some(x => x.toLowerCase() === s.from.toLowerCase())) {
-        g.friendInbox.push(s.from);
+    if (toLower === myNick) {
+      changed = true;
+      if (s.kind === "friend_req") {
+        if (!g.friendInbox.some(x => x.toLowerCase() === s.from.toLowerCase()) && !g.friends.some(x => x.toLowerCase() === s.from.toLowerCase())) g.friendInbox.push(s.from);
+        g.status = `Bildirim: ${s.from} sana arkadaşlık isteği gönderdi!`;
+      } else if (s.kind === "match_invite") {
+        g.matchInvite = { from: s.from, mode: s.mode || g.mode, arena: s.arena || g.arena, roomCode: s.roomCode || "" };
+        g.status = `Bildirim: ${s.from} seni Arena ${g.matchInvite.arena} (${g.matchInvite.mode}) maçına davet etti!`;
+      } else if (s.kind === "chat_msg") {
+        g.messages.unshift({ from: s.from, text: s.text, time: s.time || "" });
+        if (g.messages.length > 25) g.messages.length = 25;
+        g.status = `Mesaj (${s.from}): ${s.text}`;
       }
-      g.status = `Bildirim: ${s.from} sana arkadaşlık isteği gönderdi!`;
-    } else if (s.kind === "match_invite") {
-      g.matchInvite = {
-        from: s.from,
-        mode: s.mode || g.mode,
-        arena: s.arena || g.arena,
-        roomCode: s.roomCode || ""
-      };
-      g.status = `Bildirim: ${s.from} seni Arena ${g.matchInvite.arena} (${g.matchInvite.mode}) maçına davet etti!`;
-    } else if (s.kind === "chat_msg") {
-      g.messages.unshift({ from: s.from, text: s.text, time: s.time || "" });
-      if (g.messages.length > 25) g.messages.length = 25;
-      g.status = `Mesaj (${s.from}): ${s.text}`;
+      await sbFetch(`tin2_signals?id=eq.${encodeURIComponent(row.id)}`, { method: "DELETE" });
     }
   }
-
-  if (changed) {
-    setSignals(remaining);
-    save();
-    draw();
-  }
+  if (changed) { save(); draw(); }
 }
 
-function profilePayload(mailKey) {
+function getRealOnlinePlayers() {
+  const now = Date.now();
+  return (g.remoteOnline || []).filter(p => p && p.username && (now - (p.lastSeen || 0)) <= ACTIVE_TTL_MS);
+}
+
+function pushSignal(sig) {
+  if (bus) bus.postMessage({ type: "signal", sig });
+  pushCloudSignal(sig);
+}
+
+function updateSentRequestStatus(toNick, reqType, newState) {
+  const idx = g.sentRequests.findIndex(r => r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType);
+  if (idx >= 0) g.sentRequests[idx].state = newState;
+    }
+    function profilePayload(mailKey) {
   ensureStarterGems();
   return {
-    user: mailKey,
-    username: (g.username || "ATTO").trim() || "ATTO",
-    friends: g.friends,
-    friendInbox: g.friendInbox,
-    sentRequests: g.sentRequests,
-    messages: g.messages,
-    vipGems: g.vipGems,
-    mode: g.mode,
-    arena: g.arena,
-    wins: g.wins,
-    coins: g.coins,
-    gems: g.gems,
-    scrolls: g.scrolls,
-    slot3: g.slot3,
-    slot: g.slot,
-    joinedLobbyCode: g.joinedLobbyCode,
-    status: g.status,
-    items: g.items
+    user: mailKey, username: (g.username || "ATTO").trim() || "ATTO", friends: g.friends, friendInbox: g.friendInbox,
+    sentRequests: g.sentRequests, messages: g.messages, vipGems: g.vipGems, mode: g.mode, arena: g.arena,
+    wins: g.wins, coins: g.coins, gems: g.gems, scrolls: g.scrolls, slot3: g.slot3, slot: g.slot,
+    joinedLobbyCode: g.joinedLobbyCode, status: g.status, items: g.items
   };
 }
 
@@ -307,153 +255,59 @@ function save() {
   const cleanNick = (g.username || "ATTO").trim() || "ATTO";
   g.username = cleanNick;
   ensureStarterGems();
-  localStorage.setItem("tin2_active_session_v14", JSON.stringify({
-    user: g.user,
-    loggedIn: g.loggedIn,
-    username: cleanNick,
-    tab: g.tab,
-    joinedLobbyCode: g.joinedLobbyCode
-  }));
-  if (g.user) {
-    applyVip(g.user);
-    localStorage.setItem("tin2_account_v14_" + g.user, JSON.stringify(profilePayload(g.user)));
-  }
-  touchOnlinePresence(false);
+  localStorage.setItem("tin2_active_session_v15", JSON.stringify({ user: g.user, loggedIn: g.loggedIn, username: cleanNick, tab: g.tab, joinedLobbyCode: g.joinedLobbyCode }));
+  if (g.user) { applyVip(g.user); localStorage.setItem("tin2_account_v15_" + g.user, JSON.stringify(profilePayload(g.user))); }
 }
 
 function loadLastSession() {
   try {
-    const sessRaw = localStorage.getItem("tin2_active_session_v14");
+    const sessRaw = localStorage.getItem("tin2_active_session_v15");
     if (!sessRaw) return;
     const sess = JSON.parse(sessRaw);
     if (sess.user) {
-      const accRaw = localStorage.getItem("tin2_account_v14_" + sess.user);
+      const accRaw = localStorage.getItem("tin2_account_v15_" + sess.user);
       if (accRaw) {
         const acc = JSON.parse(accRaw);
-        Object.assign(g, acc, {
-          user: sess.user,
-          loggedIn: !!sess.loggedIn,
-          tab: sess.tab || "lobby",
-          username: sess.username || acc.username || "ATTO",
-          joinedLobbyCode: sess.joinedLobbyCode || acc.joinedLobbyCode || "",
-          match: false,
-          liveOpponent: null,
-          shotLine: null,
-          joyDx: 0,
-          joyDy: 0,
-          joyActive: false
-        });
+        Object.assign(g, acc, { user: sess.user, loggedIn: !!sess.loggedIn, tab: sess.tab || "lobby", username: sess.username || acc.username || "ATTO", joinedLobbyCode: sess.joinedLobbyCode || acc.joinedLobbyCode || "", match: false, liveOpponent: null, shotLine: null, joyDx: 0, joyDy: 0, joyActive: false });
         applyVip(sess.user);
       }
-    } else if (sess.username) {
-      g.username = sess.username;
-      ensureStarterGems();
-    }
+    } else if (sess.username) { g.username = sess.username; ensureStarterGems(); }
   } catch (e) {}
 }
 
 function login() {
   const m = (g.mailInput || "").trim().toLowerCase();
-  if (!m || !m.includes("@")) {
-    g.status = "Geçerli bir mail adresi gir.";
-    return draw();
-  }
-  const raw = localStorage.getItem("tin2_account_v14_" + m);
+  if (!m || !m.includes("@")) { g.status = "Geçerli bir mail adresi gir."; return draw(); }
+  const raw = localStorage.getItem("tin2_account_v15_" + m);
   const typedNick = (g.username || "").trim();
   if (raw) {
     const savedAcc = JSON.parse(raw);
-    Object.assign(g, {
-      friends: [],
-      friendInbox: [],
-      sentRequests: [],
-      messages: [],
-      vipGems: false,
-      mode: "2v2",
-      arena: 1,
-      wins: 0,
-      coins: 2000,
-      gems: STARTER_GEMS,
-      scrolls: 5,
-      slot3: false,
-      slot: "weapon",
-      joinedLobbyCode: "",
-      items: defaultItems()
-    }, savedAcc, {
-      user: m,
-      loggedIn: true,
-      username: typedNick || savedAcc.username || "ATTO",
-      match: false,
-      liveOpponent: null,
-      shotLine: null,
-      joyDx: 0,
-      joyDy: 0,
-      joyActive: false
-    });
+    Object.assign(g, { friends: [], friendInbox: [], sentRequests: [], messages: [], vipGems: false, mode: "2v2", arena: 1, wins: 0, coins: 2000, gems: STARTER_GEMS, scrolls: 5, slot3: false, slot: "weapon", joinedLobbyCode: "", items: defaultItems() }, savedAcc, { user: m, loggedIn: true, username: typedNick || savedAcc.username || "ATTO", match: false, liveOpponent: null, shotLine: null, joyDx: 0, joyDy: 0, joyActive: false });
   } else {
-    g.user = m;
-    g.loggedIn = true;
-    g.username = typedNick || "ATTO";
-    g.friends = [];
-    g.friendInbox = [];
-    g.sentRequests = [];
-    g.messages = [];
-    g.vipGems = false;
-    g.mode = "2v2";
-    g.arena = 1;
-    g.wins = 0;
-    g.coins = 2000;
-    g.gems = STARTER_GEMS;
-    g.scrolls = 5;
-    g.slot3 = false;
-    g.slot = "weapon";
-    g.joinedLobbyCode = "";
-    g.items = defaultItems();
+    g.user = m; g.loggedIn = true; g.username = typedNick || "ATTO"; g.friends = []; g.friendInbox = []; g.sentRequests = []; g.messages = []; g.vipGems = false; g.mode = "2v2"; g.arena = 1; g.wins = 0; g.coins = 2000; g.gems = STARTER_GEMS; g.scrolls = 5; g.slot3 = false; g.slot = "weapon"; g.joinedLobbyCode = ""; g.items = defaultItems();
   }
   applyVip(m);
-  g.status = m === VIP
-    ? `${g.username} VIP girişi yapıldı: ∞ Elmas, +%15 Efsun, tüm veriler kalıcı!`
-    : `${g.username} hesabı yüklendi (${g.gems} Elmas aktif). Beraber maç için Lobi kodu veya Arkadaş davetini kullanabilirsin.`;
-  save();
-  pollSignals();
-  draw();
+  g.status = m === VIP ? `${g.username} VIP girişi yapıldı: ∞ Elmas, +%15 Efsun!` : `${g.username} hesabı yüklendi (${g.gems} Elmas aktif).`;
+  save(); syncCloudPresence(false); pollCloudSignals(); draw();
 }
 
 function createOrJoinLobby() {
   const code = (g.lobbyCode || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
-  if (!code) {
-    g.joinedLobbyCode = "ODA-" + Math.floor(1000 + Math.random() * 9000);
-    g.lobbyCode = g.joinedLobbyCode;
-  } else {
-    g.joinedLobbyCode = code;
-  }
-  pushSignal({
-    kind: "chat_msg",
-    from: g.username,
-    to: g.username,
-    text: `Ortak Lobi Odası aktif: ${g.joinedLobbyCode} (Arena ${g.arena} • ${g.mode})`,
-    time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
-  });
+  g.joinedLobbyCode = code || ("ODA-" + Math.floor(1000 + Math.random() * 9000));
+  g.lobbyCode = g.joinedLobbyCode;
   g.status = `Ortak Lobi Odası: ${g.joinedLobbyCode} • Arkadaşın aynı kodu girip 'ARENAYA GİR' diyebilir!`;
-  save();
-  draw();
+  save(); syncCloudPresence(false); syncCloudLobby(false); draw();
 }
 
 function leaveLobbyCode() {
-  g.joinedLobbyCode = "";
-  g.lobbyCode = "";
+  g.joinedLobbyCode = ""; g.lobbyCode = "";
   g.status = "Ortak lobi kodundan çıkıldı.";
-  save();
-  draw();
+  save(); syncCloudPresence(false); draw();
 }
 
 function recordSentRequest(toNick, reqType) {
   g.sentRequests = g.sentRequests.filter(r => !(r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType));
-  g.sentRequests.unshift({
-    to: toNick,
-    type: reqType,
-    state: "Bildirim Gönderildi",
-    time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
-  });
+  g.sentRequests.unshift({ to: toNick, type: reqType, state: "Bildirim Gönderildi", time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }) });
 }
 
 function sendFriendRequest(targetOverride) {
@@ -464,10 +318,8 @@ function sendFriendRequest(targetOverride) {
   recordSentRequest(target, "Arkadaşlık");
   pushSignal({ kind: "friend_req", from: g.username, to: target });
   if (targetOverride === undefined) g.reqInput = "";
-  g.status = `${target} kişisine arkadaşlık isteği bildirimi gönderildi!`;
-  save();
-  pollSignals();
-  draw();
+  g.status = `${target} kişisine arkadaşlık isteği gönderildi!`;
+  save(); draw();
 }
 
 function acceptFriendRequest(fromNick) {
@@ -475,22 +327,18 @@ function acceptFriendRequest(fromNick) {
   if (!g.friends.some(x => x.toLowerCase() === fromNick.toLowerCase())) g.friends.push(fromNick);
   pushSignal({ kind: "friend_accepted", from: g.username, to: fromNick });
   g.status = `${fromNick} arkadaş listesine eklendi!`;
-  save();
-  draw();
+  save(); draw();
 }
 
 function sendMatchRequest(targetNick) {
   const target = (targetNick || "").trim();
   if (!target) return;
   const roomCode = g.joinedLobbyCode || ("ODA-" + Math.floor(1000 + Math.random() * 9000));
-  g.joinedLobbyCode = roomCode;
-  g.lobbyCode = roomCode;
+  g.joinedLobbyCode = roomCode; g.lobbyCode = roomCode;
   recordSentRequest(target, "Maç");
   pushSignal({ kind: "match_invite", from: g.username, to: target, mode: g.mode, arena: g.arena, roomCode });
   g.status = `${target} kişisine Arena ${g.arena} (${g.mode}) maç daveti gönderildi!`;
-  save();
-  pollSignals();
-  draw();
+  save(); syncCloudLobby(false); draw();
 }
 
 function sendDirectMessage(targetNick) {
@@ -503,8 +351,7 @@ function sendDirectMessage(targetNick) {
   pushSignal({ kind: "chat_msg", from: g.username, to: target, text, time: tStr });
   g.msgInput = "";
   g.status = `${target} kişisine mesaj gönderildi!`;
-  save();
-  draw();
+  save(); draw();
 }
 
 function acceptMatchInvite() {
@@ -513,15 +360,11 @@ function acceptMatchInvite() {
   const invMode = g.matchInvite.mode || g.mode;
   const invArena = g.matchInvite.arena || g.arena;
   const roomCode = g.matchInvite.roomCode || "";
-  g.mode = invMode;
-  g.arena = invArena;
-  if (roomCode) {
-    g.joinedLobbyCode = roomCode;
-    g.lobbyCode = roomCode;
-  }
+  g.mode = invMode; g.arena = invArena;
+  if (roomCode) { g.joinedLobbyCode = roomCode; g.lobbyCode = roomCode; }
   g.matchInvite = null;
   pushSignal({ kind: "match_accepted", from: g.username, to: hostNick, mode: invMode, arena: invArena, roomCode });
-  startFight(hostNick, true, roomCode);
+  startFight(hostNick, true, roomCode, false);
 }
 
 function declineMatchInvite() {
@@ -529,19 +372,16 @@ function declineMatchInvite() {
   const hostNick = g.matchInvite.from;
   g.matchInvite = null;
   pushSignal({ kind: "match_declined", from: g.username, to: hostNick });
-  g.status = `${hostNick} maç davetini reddettin.`;
-  save();
-  draw();
+  g.status = `${hostNick} maç davetini reddetti.`;
+  save(); draw();
 }
 
 function unlockSlot3() {
   if (g.slot3) return;
   if (g.coins < 1750) { g.status = "3. Efsun için 1750₺ (Para) lazım!"; return draw(); }
-  g.coins -= 1750;
-  g.slot3 = true;
+  g.coins -= 1750; g.slot3 = true;
   g.status = "3. Efsun yuvası 1750₺ karşılığında açıldı!";
-  save();
-  draw();
+  save(); draw();
 }
 
 function enchant() {
@@ -549,36 +389,20 @@ function enchant() {
   g.scrolls -= 1;
   const it = g.items[g.slot];
   const a1 = rollAttr(), a2 = rollAttr(), a3 = g.slot3 ? rollAttr() : null;
-  it.d1 = a1.text;
-  it.d2 = a2.text;
-  it.d3 = a3 ? a3.text : null;
+  it.d1 = a1.text; it.d2 = a2.text; it.d3 = a3 ? a3.text : null;
   g.notice = { item: it.name, list: [a1, a2, ...(a3 ? [a3] : [])] };
   g.status = `${it.name} efsunlandı! Yüzdesel şans özellikleri aktif.`;
-  save();
-  draw();
+  save(); draw();
 }
 
 let simLoop = null, botTick = 0;
-
-if (bus) {
-  bus.onmessage = (ev) => {
-    if (!ev || !ev.data) return;
-    if (ev.data.type === "presence_leave" && ev.data.username) {
-      removeFromDirectory(ev.data.username);
-      draw();
-      return;
-    }
-    pollSignals();
-  };
-}
-
 setInterval(() => {
-  touchOnlinePresence(false);
-  pollSignals();
-}, 1000);
+  syncCloudPresence(false);
+  pollCloudSignals();
+  if (g.joinedLobbyCode && !g.match) syncCloudLobby(false);
+}, 1500);
 
 function resetJoystick() { g.joyActive = false; g.joyDx = 0; g.joyDy = 0; }
-
 function applyPlayerAngle(targetAng) {
   let diff = targetAng - g.angle;
   while (diff > Math.PI) diff -= Math.PI * 2;
@@ -587,12 +411,10 @@ function applyPlayerAngle(targetAng) {
   const me = g.allies.find(a => a.isPlayer);
   if (me) me.angle = g.angle;
 }
-
 window.addEventListener("pointerup", () => { if (g.joyActive) { resetJoystick(); if (g.match) draw(); } });
 window.addEventListener("pointercancel", () => { if (g.joyActive) { resetJoystick(); if (g.match) draw(); } });
 
 function pointInCover(px, py) { return COVERS.some(c => px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h); }
-
 function traceFrontShot(x1, y1, ang, maxDist, units) {
   const dx = Math.cos(ang), dy = Math.sin(ang), steps = 45;
   for (let i = 1; i <= steps; i++) {
@@ -604,64 +426,41 @@ function traceFrontShot(x1, y1, ang, maxDist, units) {
   }
   return { hitType: "none", x: x1 + dx * maxDist, y: y1 + dy * maxDist, unit: null };
 }
-
 function teamCount() { return g.mode === "3v3" ? 3 : 2; }
-
 function findRoomPartner() {
   if (!g.joinedLobbyCode) return null;
-  const players = getRealOnlinePlayers();
-  const match = players.find(p => (p.lobbyCode || "") === g.joinedLobbyCode);
+  const match = getRealOnlinePlayers().find(p => (p.lobbyCode || "") === g.joinedLobbyCode);
   return match ? match.username : null;
 }
 
-function startFight(realOpponentNick, isLiveDuel = false, roomCode = "") {
+function startFight(realOpponentNick, isLiveDuel = false, roomCode = "", fromRemoteSync = false) {
   const n = teamCount();
   const partnerFromRoom = !realOpponentNick ? findRoomPartner() : null;
   const oppName = realOpponentNick || partnerFromRoom || null;
   g.liveOpponent = (isLiveDuel || !!partnerFromRoom) && oppName ? oppName : null;
 
   g.allies = Array.from({ length: n }, (_, i) => ({
-    id: "a" + i,
-    name: i === 0 ? (g.username || "ATTO") : "DOST-" + i,
-    x: n === 2 ? (i === 0 ? 36 : 64) : (24 + i * 26),
-    y: 68,
-    hp: 1000,
-    maxHp: 1000,
-    angle: -Math.PI / 2,
-    vx: (i % 2 === 0 ? 1 : -1) * 0.75,
-    vy: 0,
-    isPlayer: i === 0
+    id: "a" + i, name: i === 0 ? (g.username || "ATTO") : "DOST-" + i,
+    x: n === 2 ? (i === 0 ? 36 : 64) : (24 + i * 26), y: 68, hp: 1000, maxHp: 1000,
+    angle: -Math.PI / 2, vx: (i % 2 === 0 ? 1 : -1) * 0.75, vy: 0, isPlayer: i === 0
   }));
-
   g.enemies = Array.from({ length: n }, (_, i) => ({
-    id: "e" + i,
-    name: i === 0 && oppName ? oppName : "RAKİP-" + (i + 1),
-    x: n === 2 ? (i === 0 ? 36 : 64) : (24 + i * 26),
-    y: 30,
-    hp: 1000,
-    maxHp: 1000,
-    angle: Math.PI / 2,
-    vx: (i % 2 === 0 ? 1.15 : -1.15),
-    vy: 0.35,
-    isRealPlayer: i === 0 && !!oppName
+    id: "e" + i, name: i === 0 && oppName ? oppName : "RAKİP-" + (i + 1),
+    x: n === 2 ? (i === 0 ? 36 : 64) : (24 + i * 26), y: 30, hp: 1000, maxHp: 1000,
+    angle: Math.PI / 2, vx: (i % 2 === 0 ? 1.15 : -1.15), vy: 0.35, isRealPlayer: i === 0 && !!oppName
   }));
 
-  g.match = true;
-  g.crouch = false;
-  g.aim = false;
-  g.angle = -Math.PI / 2;
-  resetJoystick();
-  g.shotLine = null;
-  botTick = 0;
+  g.match = true; g.crouch = false; g.aim = false; g.angle = -Math.PI / 2;
+  resetJoystick(); g.shotLine = null; botTick = 0;
 
   const codeInfo = roomCode || g.joinedLobbyCode;
   g.status = g.liveOpponent
     ? `Ortak Arena ${g.arena} (${g.mode}): ${g.username} vs ${g.liveOpponent}${codeInfo ? " • Oda: " + codeInfo : ""}`
     : `Arena ${g.arena} (${g.mode}) başladı! 1000 HP • Joystick daima aktif.`;
 
-  clearInterval(simLoop);
-  simLoop = setInterval(tickArena, 55);
-  save();
+  clearInterval(simLoop); simLoop = setInterval(tickArena, 55);
+  save(); syncCloudPresence(false);
+  if (!fromRemoteSync && g.joinedLobbyCode) syncCloudLobby(true);
   draw();
 }
 
@@ -735,7 +534,6 @@ function updateJoystick(clientX, clientY, boxEl) {
   if (len > 0.06) applyPlayerAngle(Math.atan2(dy, dx));
   draw();
 }
-
 function onJoyDown(e) { e.preventDefault(); g.joyActive = true; updateJoystick(e.clientX, e.clientY, e.currentTarget); }
 function onJoyMove(e) { if (!g.joyActive) return; e.preventDefault(); updateJoystick(e.clientX, e.clientY, e.currentTarget); }
 
@@ -754,37 +552,27 @@ function fire() {
     ? `${res.unit.name} hedefine <span style="color:#fde047;">-${baseDmg} dmage</span> + <span style="color:#e879f9;font-weight:900;">Efsun -${enchDmg} dmage</span>!`
     : `${res.unit.name} hedefine <span style="color:#fde047;">-${baseDmg} dmage</span> vuruldu!`;
   if (g.enemies.every(e => e.hp <= 0)) return endFight(true);
-  save();
-  draw();
+  save(); draw();
 }
 
 function endFight(win) {
-  clearInterval(simLoop);
-  g.match = false;
-  g.liveOpponent = null;
-  resetJoystick();
-  g.shotLine = null;
+  clearInterval(simLoop); g.match = false; g.liveOpponent = null; resetJoystick(); g.shotLine = null;
   if (win) {
     g.wins += 1;
     const gain = Math.round((50 + (g.arena - 1) * 25) * (g.mode === "3v3" ? 1.25 : 1.1));
     g.coins += gain;
     if (Math.random() < 0.25) g.scrolls += 1;
-    if (g.wins >= needWins()) {
-      g.arena += 1;
-      g.wins = 0;
-      g.status = `Arena ${g.arena}'e çıktın! Hedef: ${needWins()}`;
-    } else {
-      g.status = `KAZANDIN! +${gain} Para (${g.wins}/${needWins()})`;
-    }
+    if (g.wins >= needWins()) { g.arena += 1; g.wins = 0; g.status = `Arena ${g.arena}'e çıktın! Hedef: ${needWins()}`; }
+    else { g.status = `KAZANDIN! +${gain} Para (${g.wins}/${needWins()})`; }
   } else {
     g.wins = Math.max(0, g.wins - 1);
     g.status = `KAYBETTİN! Galibiyet -1 (${g.wins}/${needWins()})`;
   }
-  save();
+  save(); syncCloudPresence(false);
+  if (g.joinedLobbyCode) syncCloudLobby(false);
   draw();
-}
-
-function drawFighter(u, isAlly) {
+    }
+      function drawFighter(u, isAlly) {
   if (u.hp <= 0) return "";
   const hpPct = Math.max(0, Math.min(100, Math.round((u.hp / (u.maxHp || 1000)) * 100)));
   const barCol = isAlly ? "#22c55e" : "#ef4444";
@@ -906,8 +694,8 @@ function draw() {
         <div style="font-weight:900;margin-bottom:4px;">User: ${g.username || "ATTO"} • Can: 1000 HP • Silah: ${weaponBaseDmage()} dmage</div>
         <div style="font-size:11px;color:#cbd5e1;margin-bottom:10px;">Mod: ${g.mode} (${teamCount()}v${teamCount()}) • Arena: ${g.arena} • Hedef: ${needWins()} Galibiyet • Menzil: ${curRange()}br</div>
         <div style="display:flex;gap:8px;margin-bottom:10px;">
-          <button onclick="g.mode='2v2';save();draw();" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="2v2"?"#facc15":"#1e293b"};color:${g.mode==="2v2"?"#090d16":"#fff"};">2v2</button>
-          <button onclick="g.mode='3v3';save();draw();" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="3v3"?"#facc15":"#1e293b"};color:${g.mode==="3v3"?"#090d16":"#fff"};">3v3</button>
+          <button onclick="g.mode='2v2';save();syncCloudLobby(false);draw();" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="2v2"?"#facc15":"#1e293b"};color:${g.mode==="2v2"?"#090d16":"#fff"};">2v2</button>
+          <button onclick="g.mode='3v3';save();syncCloudLobby(false);draw();" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="3v3"?"#facc15":"#1e293b"};color:${g.mode==="3v3"?"#090d16":"#fff"};">3v3</button>
         </div>
         <div style="background:#090d16;border:2px solid #1e293b;border-radius:12px;padding:9px;margin-bottom:10px;">
           <div style="font-size:11px;color:#38bdf8;font-weight:900;margin-bottom:6px;">Ortak Lobi Odası (Arkadaşınla Aynı Kodu Gir)</div>
@@ -958,47 +746,39 @@ function draw() {
         <div style="margin-bottom:10px;">${g.friends.length ? g.friends.map(fn => `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>${fn}</span><button onclick="sendMatchRequest('${fn.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#22c55e;color:#090d16;font-weight:900;font-size:11px;">Maç Daveti At</button></div>`).join("") : `<div style="color:#94a3b8;font-size:11px;">Henüz arkadaş yok.</div>`}</div>
         <div style="font-weight:900;margin-bottom:6px;color:#4ade80;">Şu An Aktif Oyuncular (${realOnline.length})</div>
         ${realOnline.length ? realOnline.map(p => {
-          const isFr = g.friends.some(x => x.toLowerCase() === p.username.toLowerCase());
-          return `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>🟢 ${p.username} <span style="color:#94a3b8;font-size:10px;">(Ar.${p.arena || 1}${p.lobbyCode ? " • " + p.lobbyCode : ""})</span></span><div style="display:flex;gap:5px;">${!isFr ? `<button onclick="sendFriendRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:800;font-size:11px;">Arkadaş Ekle</button>` : `<span style="color:#94a3b8;font-size:11px;">Arkadaş</span>`}<button onclick="sendMatchRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#facc15;color:#090d16;font-weight:800;font-size:11px;">Davet At</button></div></div>`;
-        }).join("") : `<div style="color:#94a3b8;font-size:11px;">Şu an aktif başka oyuncu yok.</div>`}
-      </div>
-    ` : ""}
+          const isFr = g.friends.som              const isFr = g.friends.some(x => x.toLowerCase() === p.username.toLowerCase());
+              return `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>🟢 ${p.username} <span style="color:#94a3b8;font-size:10px;">(Ar.${p.arena || 1}${p.lobbyCode ? " • " + p.lobbyCode : ""})</span></span><div style="display:flex;gap:5px;">${!isFr ? `<button onclick="sendFriendRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:800;font-size:11px;">Arkadaş Ekle</button>` : `<span style="color:#94a3b8;font-size:11px;">Arkadaş</span>`}<button onclick="sendMatchRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#facc15;color:#090d16;font-weight:800;font-size:11px;">Davet At</button></div></div>`;
+            }).join("") : `<div style="color:#94a3b8;font-size:11px;">Şu an aktif başka oyuncu yok.</div>`}
+          </div>
+        ` : ""}
 
-    ${g.tab === "shop" ? `
-      <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span>3. Arena Özel Silah (150₺ + 2 Elmas)</span>
-          <button onclick="if(g.arena<3||g.coins<150||(!g.vipGems&&g.gems<2)){g.status='Şartlar eksik';return draw();}g.coins-=150;if(!g.vipGems)g.gems-=2;save();g.status='Silah alındı!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#38bdf8;color:#090d16;font-weight:900;">Al</button>
+        ${g.tab === "shop" ? `
+          <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span>3. Arena Özel Silah (150₺ + 2 Elmas)</span>
+              <button onclick="if(g.arena<3||g.coins<150||(!g.vipGems&&g.gems<2)){g.status='Şartlar eksik';return draw();}g.coins-=150;if(!g.vipGems)g.gems-=2;save();g.status='Silah alındı!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#38bdf8;color:#090d16;font-weight:900;">Al</button>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span>Silah +4 Yükseltme</span>
+              <button onclick="g.items.weapon.frag=Math.min(32,g.items.weapon.frag+4);save();g.status='+4 Yükseltme eklendi!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#facc15;color:#090d16;font-weight:900;">Al</button>
+            </div>
+          </div>
+        ` : ""}
+
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:7px;border-radius:14px;">
+          ${[["lobby","Lobi"],["eq","Efsun"],["social","Online"],["shop","Mağaza"]].map(([k,l]) => `<button onclick="g.tab='${k}';save();draw();" style="padding:8px 4px;border:2px solid #090d16;border-radius:9px;font-weight:900;font-size:11px;background:${g.tab===k?"#facc15":"#090d16"};color:${g.tab===k?"#090d16":"#f8fafc"};">${l}</button>`).join("")}
         </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span>Silah +4 Yükseltme</span>
-          <button onclick="g.items.weapon.frag=Math.min(32,g.items.weapon.frag+4);save();g.status='+4 Yükseltme eklendi!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#facc15;color:#090d16;font-weight:900;">Al</button>
-        </div>
-      </div>
-    ` : ""}
+      `;
+    }
 
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:7px;border-radius:14px;">
-      ${[["lobby","Lobi"],["eq","Efsun"],["social","Online"],["shop","Mağaza"]].map(([k,l]) => `<button onclick="g.tab='${k}';save();draw();" style="padding:8px 4px;border:2px solid #090d16;border-radius:9px;font-weight:900;font-size:11px;background:${g.tab===k?"#facc15":"#090d16"};color:${g.tab===k?"#090d16":"#f8fafc"};">${l}</button>`).join("")}
-    </div>
-  `;
-}
+    window.addEventListener("beforeunload", () => { save(); syncCloudPresence(true); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { save(); syncCloudPresence(true); }
+      else { syncCloudPresence(false); pollCloudSignals(); draw(); }
+    });
 
-window.addEventListener("beforeunload", () => {
-  save();
-  touchOnlinePresence(true);
-});
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    save();
-    touchOnlinePresence(true);
-  } else {
-    touchOnlinePresence(false);
-    pollSignals();
+    loadLastSession();
+    syncCloudPresence(false);
+    pollCloudSignals();
     draw();
-  }
-});
-
-loadLastSession();
-touchOnlinePresence(false);
-pollSignals();
-draw();
+    
