@@ -1,0 +1,1004 @@
+const VIP = "acaratakan2000@gmail.com";
+const STARTER_GEMS = 10;
+const ACTIVE_TTL_MS = 25000;
+const STATS = ["Yakın Savunma", "Menzil Savunma", "Kritik Direnç", "Sersem Direnç", "Zırh Koruma", "Efsun Vuruşu"];
+const WEIGHTS = [[1,16],[2,15],[3,14],[4,13],[5,11],[6,9],[7,7],[8,5],[9,3],[10,2],[11,1.5],[12,1],[13,0.6],[14,0.35],[15,0.2]];
+const COVERS = [
+  { x: 16, y: 50, w: 17, h: 6.5, label: "SİPER" },
+  { x: 67, y: 50, w: 17, h: 6.5, label: "SİPER" },
+  { x: 42, y: 38, w: 16, h: 6, label: "SİPER" }
+];
+
+function defaultItems() {
+  return {
+    weapon: { name: "Taarruz Tüfeği", desc: "Taban 100 dmage • Her 4 yükseltmede +1'den +8'e", range: 34, dmg: 100, frag: 1, d1: "Efsun Vuruşu +%15", d2: null, d3: null },
+    helmet: { name: "Taktiksel Kask", desc: "1000 HP + ek dayanıklılık • Her 4 yükseltmede +1'den +8'e", range: 30, dmg: 0, frag: 1, d1: "Kritik Direnç +%10", d2: null, d3: null },
+    belt: { name: "Savaş Kemeri", desc: "Eğilince ek siper koruması • Her 4 yükseltmede +1'den +8'e", range: 30, dmg: 0, frag: 1, d1: null, d2: null, d3: null },
+    boots: { name: "Çevik Bot", desc: "Dengeli adım ve manevra • Her 4 yükseltmede +1'den +8'e", range: 32, dmg: 0, frag: 1, d1: null, d2: null, d3: null }
+  };
+}
+
+const g = {
+  tab: "lobby",
+  username: "ATTO",
+  reqInput: "",
+  msgInput: "",
+  lobbyCode: "",
+  joinedLobbyCode: "",
+  friends: [],
+  friendInbox: [],
+  sentRequests: [],
+  messages: [],
+  matchInvite: null,
+  liveOpponent: null,
+  mailInput: "",
+  user: null,
+  loggedIn: false,
+  vipGems: false,
+  mode: "2v2",
+  arena: 1,
+  wins: 0,
+  coins: 2000,
+  gems: STARTER_GEMS,
+  scrolls: 5,
+  slot3: false,
+  slot: "weapon",
+  notice: null,
+  status: "Hazır! User adını ve mailini girip Giriş yap. Her kullanıcıya 10 Elmas tanımlı.",
+  match: false,
+  crouch: false,
+  aim: false,
+  angle: -Math.PI / 2,
+  joyDx: 0,
+  joyDy: 0,
+  joyActive: false,
+  shotLine: null,
+  allies: [],
+  enemies: [],
+  items: defaultItems()
+};
+
+const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v14") : null;
+
+function isVipUser() { return g.user === VIP; }
+
+function ensureStarterGems() {
+  if (!g.vipGems && (typeof g.gems !== "number" || g.gems < STARTER_GEMS)) {
+    g.gems = STARTER_GEMS;
+  }
+}
+
+function rollRate() {
+  if (isVipUser()) return 15;
+  const sum = WEIGHTS.reduce((a, b) => a + b[1], 0);
+  let r = Math.random() * sum;
+  for (const [val, w] of WEIGHTS) { r -= w; if (r <= 0) return Math.min(15, val); }
+  return 1;
+}
+
+function rollAttr() {
+  const s = STATS[Math.floor(Math.random() * STATS.length)];
+  const p = rollRate();
+  return { text: `${s} +%${p}`, p, stat: s };
+}
+
+function needWins(a = g.arena) { return 10 + (a - 1) * 5; }
+
+function plusLvOf(frag) {
+  const steps = Math.floor(Math.max(0, (frag || 1) - 1) / 4);
+  return Math.min(8, 1 + steps);
+}
+
+function weaponBaseDmage() {
+  const lv = plusLvOf(g.items.weapon.frag);
+  const extraFrag = Math.max(0, (g.items.weapon.frag || 1) - 1);
+  return 100 + (lv - 1) * 35 + extraFrag * 6;
+}
+
+function curRange() { return g.items.weapon.range + (plusLvOf(g.items.weapon.frag) - 1) * 2 + (g.aim ? 9 : 0); }
+
+function curStep() {
+  const bootBonus = Math.min(0.24, (plusLvOf(g.items.boots.frag) - 1) * 0.03);
+  const base = Math.min(0.85, 0.58 + bootBonus);
+  return g.crouch ? base * 0.6 : base;
+}
+
+function parseEnchantPercent(txt) {
+  if (!txt) return 0;
+  const m = txt.match(/\+%(\d+)/);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+function getEnchantDmageBonus(baseDmg) {
+  const w = g.items.weapon;
+  let bonus = 0;
+  [w.d1, w.d2, g.slot3 ? w.d3 : null].forEach(slotTxt => {
+    if (!slotTxt) return;
+    const pct = parseEnchantPercent(slotTxt);
+    if (pct > 0 && Math.random() * 100 <= pct) bonus += Math.max(15, Math.round(baseDmg * (pct / 100)));
+  });
+  return bonus;
+}
+
+function applyVip(m) {
+  if (m === VIP) {
+    g.vipGems = true;
+    g.gems = 999999;
+    g.coins = Math.max(g.coins, 5000);
+    g.scrolls = Math.max(g.scrolls, 100);
+  } else {
+    ensureStarterGems();
+  }
+}
+
+function getDirectory() {
+  try { return JSON.parse(localStorage.getItem("tin2_online_directory_v14") || "{}"); } catch (e) { return {}; }
+}
+
+function setDirectory(dir) {
+  localStorage.setItem("tin2_online_directory_v14", JSON.stringify(dir));
+}
+
+function removeFromDirectory(nick) {
+  const clean = (nick || "").trim().toLowerCase();
+  if (!clean) return;
+  const dir = getDirectory();
+  if (dir[clean]) {
+    delete dir[clean];
+    setDirectory(dir);
+  }
+}
+
+function touchOnlinePresence(isLeaving = false) {
+  const nick = (g.username || "").trim();
+  if (!nick) return;
+  const key = nick.toLowerCase();
+  const dir = getDirectory();
+  if (isLeaving) {
+    delete dir[key];
+    setDirectory(dir);
+    if (bus) bus.postMessage({ type: "presence_leave", username: nick });
+    return;
+  }
+  if (!g.loggedIn && document.hidden) return;
+  dir[key] = {
+    username: nick,
+    user: g.user || "",
+    arena: g.arena,
+    mode: g.mode,
+    lobbyCode: g.joinedLobbyCode || "",
+    inMatch: !!g.match,
+    lastSeen: Date.now()
+  };
+  setDirectory(dir);
+  if (bus) bus.postMessage({ type: "presence_ping", entry: dir[key] });
+}
+
+function getRealOnlinePlayers() {
+  const dir = getDirectory();
+  const now = Date.now();
+  const myNick = (g.username || "").trim().toLowerCase();
+  const activeList = [];
+  let pruned = false;
+
+  for (const [k, p] of Object.entries(dir)) {
+    if (!p || !p.username || (now - (p.lastSeen || 0)) > ACTIVE_TTL_MS) {
+      delete dir[k];
+      pruned = true;
+      continue;
+    }
+    if (p.username.trim().toLowerCase() !== myNick) {
+      activeList.push(p);
+    }
+  }
+  if (pruned) setDirectory(dir);
+  return activeList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+}
+
+function getSignals() {
+  try { return JSON.parse(localStorage.getItem("tin2_signals_v14") || "[]"); } catch (e) { return []; }
+}
+
+function setSignals(list) {
+  localStorage.setItem("tin2_signals_v14", JSON.stringify(list));
+}
+
+function pushSignal(sig) {
+  const list = getSignals();
+  list.push({ ...sig, id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), ts: Date.now() });
+  setSignals(list);
+  if (bus) bus.postMessage({ type: "signal", sig });
+}
+
+function updateSentRequestStatus(toNick, reqType, newState) {
+  const idx = g.sentRequests.findIndex(r => r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType);
+  if (idx >= 0) g.sentRequests[idx].state = newState;
+}
+
+function pollSignals() {
+  const myNick = (g.username || "").trim().toLowerCase();
+  if (!myNick) return;
+  const now = Date.now();
+  const list = getSignals().filter(s => (now - (s.ts || 0)) < 1000 * 60 * 10);
+  const remaining = [];
+  let changed = false;
+
+  for (const s of list) {
+    const toLower = (s.to || "").toLowerCase();
+    const fromLower = (s.from || "").toLowerCase();
+
+    if (fromLower === myNick && (s.kind === "friend_accepted" || s.kind === "match_accepted" || s.kind === "match_declined")) {
+      changed = true;
+      if (s.kind === "friend_accepted") {
+        updateSentRequestStatus(s.to, "Arkadaşlık", "Kabul Edildi");
+        if (!g.friends.some(f => f.toLowerCase() === s.to.toLowerCase())) g.friends.push(s.to);
+        g.status = `${s.to} arkadaşlık isteğini kabul etti!`;
+      } else if (s.kind === "match_accepted") {
+        updateSentRequestStatus(s.to, "Maç", "Kabul Edildi");
+        if (s.mode) g.mode = s.mode;
+        if (s.arena) g.arena = s.arena;
+        startFight(s.to, true, s.roomCode || "");
+        continue;
+      } else if (s.kind === "match_declined") {
+        updateSentRequestStatus(s.to, "Maç", "Reddedildi");
+        g.status = `${s.to} maç davetini reddetti.`;
+      }
+      continue;
+    }
+
+    if (toLower !== myNick) {
+      remaining.push(s);
+      continue;
+    }
+
+    changed = true;
+    if (s.kind === "friend_req") {
+      if (!g.friendInbox.some(x => x.toLowerCase() === s.from.toLowerCase()) && !g.friends.some(x => x.toLowerCase() === s.from.toLowerCase())) {
+        g.friendInbox.push(s.from);
+      }
+      g.status = `Bildirim: ${s.from} sana arkadaşlık isteği gönderdi!`;
+    } else if (s.kind === "match_invite") {
+      g.matchInvite = {
+        from: s.from,
+        mode: s.mode || g.mode,
+        arena: s.arena || g.arena,
+        roomCode: s.roomCode || ""
+      };
+      g.status = `Bildirim: ${s.from} seni Arena ${g.matchInvite.arena} (${g.matchInvite.mode}) maçına davet etti!`;
+    } else if (s.kind === "chat_msg") {
+      g.messages.unshift({ from: s.from, text: s.text, time: s.time || "" });
+      if (g.messages.length > 25) g.messages.length = 25;
+      g.status = `Mesaj (${s.from}): ${s.text}`;
+    }
+  }
+
+  if (changed) {
+    setSignals(remaining);
+    save();
+    draw();
+  }
+}
+
+function profilePayload(mailKey) {
+  ensureStarterGems();
+  return {
+    user: mailKey,
+    username: (g.username || "ATTO").trim() || "ATTO",
+    friends: g.friends,
+    friendInbox: g.friendInbox,
+    sentRequests: g.sentRequests,
+    messages: g.messages,
+    vipGems: g.vipGems,
+    mode: g.mode,
+    arena: g.arena,
+    wins: g.wins,
+    coins: g.coins,
+    gems: g.gems,
+    scrolls: g.scrolls,
+    slot3: g.slot3,
+    slot: g.slot,
+    joinedLobbyCode: g.joinedLobbyCode,
+    status: g.status,
+    items: g.items
+  };
+}
+
+function save() {
+  const cleanNick = (g.username || "ATTO").trim() || "ATTO";
+  g.username = cleanNick;
+  ensureStarterGems();
+  localStorage.setItem("tin2_active_session_v14", JSON.stringify({
+    user: g.user,
+    loggedIn: g.loggedIn,
+    username: cleanNick,
+    tab: g.tab,
+    joinedLobbyCode: g.joinedLobbyCode
+  }));
+  if (g.user) {
+    applyVip(g.user);
+    localStorage.setItem("tin2_account_v14_" + g.user, JSON.stringify(profilePayload(g.user)));
+  }
+  touchOnlinePresence(false);
+}
+
+function loadLastSession() {
+  try {
+    const sessRaw = localStorage.getItem("tin2_active_session_v14");
+    if (!sessRaw) return;
+    const sess = JSON.parse(sessRaw);
+    if (sess.user) {
+      const accRaw = localStorage.getItem("tin2_account_v14_" + sess.user);
+      if (accRaw) {
+        const acc = JSON.parse(accRaw);
+        Object.assign(g, acc, {
+          user: sess.user,
+          loggedIn: !!sess.loggedIn,
+          tab: sess.tab || "lobby",
+          username: sess.username || acc.username || "ATTO",
+          joinedLobbyCode: sess.joinedLobbyCode || acc.joinedLobbyCode || "",
+          match: false,
+          liveOpponent: null,
+          shotLine: null,
+          joyDx: 0,
+          joyDy: 0,
+          joyActive: false
+        });
+        applyVip(sess.user);
+      }
+    } else if (sess.username) {
+      g.username = sess.username;
+      ensureStarterGems();
+    }
+  } catch (e) {}
+}
+
+function login() {
+  const m = (g.mailInput || "").trim().toLowerCase();
+  if (!m || !m.includes("@")) {
+    g.status = "Geçerli bir mail adresi gir.";
+    return draw();
+  }
+  const raw = localStorage.getItem("tin2_account_v14_" + m);
+  const typedNick = (g.username || "").trim();
+  if (raw) {
+    const savedAcc = JSON.parse(raw);
+    Object.assign(g, {
+      friends: [],
+      friendInbox: [],
+      sentRequests: [],
+      messages: [],
+      vipGems: false,
+      mode: "2v2",
+      arena: 1,
+      wins: 0,
+      coins: 2000,
+      gems: STARTER_GEMS,
+      scrolls: 5,
+      slot3: false,
+      slot: "weapon",
+      joinedLobbyCode: "",
+      items: defaultItems()
+    }, savedAcc, {
+      user: m,
+      loggedIn: true,
+      username: typedNick || savedAcc.username || "ATTO",
+      match: false,
+      liveOpponent: null,
+      shotLine: null,
+      joyDx: 0,
+      joyDy: 0,
+      joyActive: false
+    });
+  } else {
+    g.user = m;
+    g.loggedIn = true;
+    g.username = typedNick || "ATTO";
+    g.friends = [];
+    g.friendInbox = [];
+    g.sentRequests = [];
+    g.messages = [];
+    g.vipGems = false;
+    g.mode = "2v2";
+    g.arena = 1;
+    g.wins = 0;
+    g.coins = 2000;
+    g.gems = STARTER_GEMS;
+    g.scrolls = 5;
+    g.slot3 = false;
+    g.slot = "weapon";
+    g.joinedLobbyCode = "";
+    g.items = defaultItems();
+  }
+  applyVip(m);
+  g.status = m === VIP
+    ? `${g.username} VIP girişi yapıldı: ∞ Elmas, +%15 Efsun, tüm veriler kalıcı!`
+    : `${g.username} hesabı yüklendi (${g.gems} Elmas aktif). Beraber maç için Lobi kodu veya Arkadaş davetini kullanabilirsin.`;
+  save();
+  pollSignals();
+  draw();
+}
+
+function createOrJoinLobby() {
+  const code = (g.lobbyCode || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+  if (!code) {
+    g.joinedLobbyCode = "ODA-" + Math.floor(1000 + Math.random() * 9000);
+    g.lobbyCode = g.joinedLobbyCode;
+  } else {
+    g.joinedLobbyCode = code;
+  }
+  pushSignal({
+    kind: "chat_msg",
+    from: g.username,
+    to: g.username,
+    text: `Ortak Lobi Odası aktif: ${g.joinedLobbyCode} (Arena ${g.arena} • ${g.mode})`,
+    time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  });
+  g.status = `Ortak Lobi Odası: ${g.joinedLobbyCode} • Arkadaşın aynı kodu girip 'ARENAYA GİR' diyebilir!`;
+  save();
+  draw();
+}
+
+function leaveLobbyCode() {
+  g.joinedLobbyCode = "";
+  g.lobbyCode = "";
+  g.status = "Ortak lobi kodundan çıkıldı.";
+  save();
+  draw();
+}
+
+function recordSentRequest(toNick, reqType) {
+  g.sentRequests = g.sentRequests.filter(r => !(r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType));
+  g.sentRequests.unshift({
+    to: toNick,
+    type: reqType,
+    state: "Bildirim Gönderildi",
+    time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  });
+}
+
+function sendFriendRequest(targetOverride) {
+  const target = ((targetOverride !== undefined ? targetOverride : g.reqInput) || "").trim();
+  if (!target) { g.status = "Arkadaşlık isteği için username gir."; return draw(); }
+  if (target.toLowerCase() === (g.username || "").trim().toLowerCase()) { g.status = "Kendine arkadaşlık isteği atamazsın."; return draw(); }
+  if (g.friends.some(f => f.toLowerCase() === target.toLowerCase())) { g.status = `${target} zaten arkadaşın.`; return draw(); }
+  recordSentRequest(target, "Arkadaşlık");
+  pushSignal({ kind: "friend_req", from: g.username, to: target });
+  if (targetOverride === undefined) g.reqInput = "";
+  g.status = `${target} kişisine arkadaşlık isteği bildirimi gönderildi!`;
+  save();
+  pollSignals();
+  draw();
+}
+
+function acceptFriendRequest(fromNick) {
+  g.friendInbox = g.friendInbox.filter(x => x.toLowerCase() !== fromNick.toLowerCase());
+  if (!g.friends.some(x => x.toLowerCase() === fromNick.toLowerCase())) g.friends.push(fromNick);
+  pushSignal({ kind: "friend_accepted", from: g.username, to: fromNick });
+  g.status = `${fromNick} arkadaş listesine eklendi!`;
+  save();
+  draw();
+}
+
+function sendMatchRequest(targetNick) {
+  const target = (targetNick || "").trim();
+  if (!target) return;
+  const roomCode = g.joinedLobbyCode || ("ODA-" + Math.floor(1000 + Math.random() * 9000));
+  g.joinedLobbyCode = roomCode;
+  g.lobbyCode = roomCode;
+  recordSentRequest(target, "Maç");
+  pushSignal({ kind: "match_invite", from: g.username, to: target, mode: g.mode, arena: g.arena, roomCode });
+  g.status = `${target} kişisine Arena ${g.arena} (${g.mode}) maç daveti gönderildi!`;
+  save();
+  pollSignals();
+  draw();
+}
+
+function sendDirectMessage(targetNick) {
+  const text = (g.msgInput || "").trim();
+  if (!text) { g.status = "Göndermek için mesaj yaz."; return draw(); }
+  const target = (targetNick || g.reqInput || (g.friends[0] || "")).trim();
+  if (!target) { g.status = "Mesaj göndermek için kullanıcı seç veya username yaz."; return draw(); }
+  const tStr = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  g.messages.unshift({ from: "Sen → " + target, text, time: tStr });
+  pushSignal({ kind: "chat_msg", from: g.username, to: target, text, time: tStr });
+  g.msgInput = "";
+  g.status = `${target} kişisine mesaj gönderildi!`;
+  save();
+  draw();
+}
+
+function acceptMatchInvite() {
+  if (!g.matchInvite) return;
+  const hostNick = g.matchInvite.from;
+  const invMode = g.matchInvite.mode || g.mode;
+  const invArena = g.matchInvite.arena || g.arena;
+  const roomCode = g.matchInvite.roomCode || "";
+  g.mode = invMode;
+  g.arena = invArena;
+  if (roomCode) {
+    g.joinedLobbyCode = roomCode;
+    g.lobbyCode = roomCode;
+  }
+  g.matchInvite = null;
+  pushSignal({ kind: "match_accepted", from: g.username, to: hostNick, mode: invMode, arena: invArena, roomCode });
+  startFight(hostNick, true, roomCode);
+}
+
+function declineMatchInvite() {
+  if (!g.matchInvite) return;
+  const hostNick = g.matchInvite.from;
+  g.matchInvite = null;
+  pushSignal({ kind: "match_declined", from: g.username, to: hostNick });
+  g.status = `${hostNick} maç davetini reddettin.`;
+  save();
+  draw();
+}
+
+function unlockSlot3() {
+  if (g.slot3) return;
+  if (g.coins < 1750) { g.status = "3. Efsun için 1750₺ (Para) lazım!"; return draw(); }
+  g.coins -= 1750;
+  g.slot3 = true;
+  g.status = "3. Efsun yuvası 1750₺ karşılığında açıldı!";
+  save();
+  draw();
+}
+
+function enchant() {
+  if (g.scrolls <= 0) { g.status = "Efsun Nesnen bitti!"; return draw(); }
+  g.scrolls -= 1;
+  const it = g.items[g.slot];
+  const a1 = rollAttr(), a2 = rollAttr(), a3 = g.slot3 ? rollAttr() : null;
+  it.d1 = a1.text;
+  it.d2 = a2.text;
+  it.d3 = a3 ? a3.text : null;
+  g.notice = { item: it.name, list: [a1, a2, ...(a3 ? [a3] : [])] };
+  g.status = `${it.name} efsunlandı! Yüzdesel şans özellikleri aktif.`;
+  save();
+  draw();
+}
+
+let simLoop = null, botTick = 0;
+
+if (bus) {
+  bus.onmessage = (ev) => {
+    if (!ev || !ev.data) return;
+    if (ev.data.type === "presence_leave" && ev.data.username) {
+      removeFromDirectory(ev.data.username);
+      draw();
+      return;
+    }
+    pollSignals();
+  };
+}
+
+setInterval(() => {
+  touchOnlinePresence(false);
+  pollSignals();
+}, 1000);
+
+function resetJoystick() { g.joyActive = false; g.joyDx = 0; g.joyDy = 0; }
+
+function applyPlayerAngle(targetAng) {
+  let diff = targetAng - g.angle;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  g.angle += diff * 0.65;
+  const me = g.allies.find(a => a.isPlayer);
+  if (me) me.angle = g.angle;
+}
+
+window.addEventListener("pointerup", () => { if (g.joyActive) { resetJoystick(); if (g.match) draw(); } });
+window.addEventListener("pointercancel", () => { if (g.joyActive) { resetJoystick(); if (g.match) draw(); } });
+
+function pointInCover(px, py) { return COVERS.some(c => px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h); }
+
+function traceFrontShot(x1, y1, ang, maxDist, units) {
+  const dx = Math.cos(ang), dy = Math.sin(ang), steps = 45;
+  for (let i = 1; i <= steps; i++) {
+    const d = (maxDist * i) / steps;
+    const px = x1 + dx * d, py = y1 + dy * d;
+    if (px < 0 || px > 100 || py < 0 || py > 100) return { hitType: "wall", x: Math.max(0, Math.min(100, px)), y: Math.max(0, Math.min(100, py)), unit: null };
+    if (pointInCover(px, py)) return { hitType: "cover", x: px, y: py, unit: null };
+    for (const u of units) { if (u.hp > 0 && Math.hypot(u.x - px, u.y - py) <= 6.5) return { hitType: "target", x: u.x, y: u.y, unit: u }; }
+  }
+  return { hitType: "none", x: x1 + dx * maxDist, y: y1 + dy * maxDist, unit: null };
+}
+
+function teamCount() { return g.mode === "3v3" ? 3 : 2; }
+
+function findRoomPartner() {
+  if (!g.joinedLobbyCode) return null;
+  const players = getRealOnlinePlayers();
+  const match = players.find(p => (p.lobbyCode || "") === g.joinedLobbyCode);
+  return match ? match.username : null;
+}
+
+function startFight(realOpponentNick, isLiveDuel = false, roomCode = "") {
+  const n = teamCount();
+  const partnerFromRoom = !realOpponentNick ? findRoomPartner() : null;
+  const oppName = realOpponentNick || partnerFromRoom || null;
+  g.liveOpponent = (isLiveDuel || !!partnerFromRoom) && oppName ? oppName : null;
+
+  g.allies = Array.from({ length: n }, (_, i) => ({
+    id: "a" + i,
+    name: i === 0 ? (g.username || "ATTO") : "DOST-" + i,
+    x: n === 2 ? (i === 0 ? 36 : 64) : (24 + i * 26),
+    y: 68,
+    hp: 1000,
+    maxHp: 1000,
+    angle: -Math.PI / 2,
+    vx: (i % 2 === 0 ? 1 : -1) * 0.75,
+    vy: 0,
+    isPlayer: i === 0
+  }));
+
+  g.enemies = Array.from({ length: n }, (_, i) => ({
+    id: "e" + i,
+    name: i === 0 && oppName ? oppName : "RAKİP-" + (i + 1),
+    x: n === 2 ? (i === 0 ? 36 : 64) : (24 + i * 26),
+    y: 30,
+    hp: 1000,
+    maxHp: 1000,
+    angle: Math.PI / 2,
+    vx: (i % 2 === 0 ? 1.15 : -1.15),
+    vy: 0.35,
+    isRealPlayer: i === 0 && !!oppName
+  }));
+
+  g.match = true;
+  g.crouch = false;
+  g.aim = false;
+  g.angle = -Math.PI / 2;
+  resetJoystick();
+  g.shotLine = null;
+  botTick = 0;
+
+  const codeInfo = roomCode || g.joinedLobbyCode;
+  g.status = g.liveOpponent
+    ? `Ortak Arena ${g.arena} (${g.mode}): ${g.username} vs ${g.liveOpponent}${codeInfo ? " • Oda: " + codeInfo : ""}`
+    : `Arena ${g.arena} (${g.mode}) başladı! 1000 HP • Joystick daima aktif.`;
+
+  clearInterval(simLoop);
+  simLoop = setInterval(tickArena, 55);
+  save();
+  draw();
+}
+
+function stepBots() {
+  const aliveAllies = g.allies.filter(a => a.hp > 0), aliveEnemies = g.enemies.filter(e => e.hp > 0);
+  if (!aliveAllies.length || !aliveEnemies.length) return;
+  for (const a of aliveAllies) {
+    if (a.isPlayer) continue;
+    if (Math.random() < 0.04) a.vx = (Math.random() - 0.5) * 1.8;
+    let nx = a.x + a.vx;
+    if (nx < 10 || nx > 90) { a.vx *= -1; nx = Math.max(10, Math.min(90, nx)); }
+    if (!pointInCover(nx, a.y)) a.x = nx;
+    a.angle = Math.atan2(aliveEnemies[0].y - a.y, aliveEnemies[0].x - a.x);
+  }
+  for (const e of aliveEnemies) {
+    if (Math.random() < 0.04) { e.vx = (Math.random() - 0.5) * 2.1; e.vy = (Math.random() - 0.5) * 1.1; }
+    let nx = e.x + e.vx, ny = e.y + e.vy;
+    if (nx < 8 || nx > 92) { e.vx *= -1; nx = Math.max(8, Math.min(92, nx)); }
+    if (ny < 8 || ny > 45) { e.vy *= -1; ny = Math.max(8, Math.min(45, ny)); }
+    if (!pointInCover(nx, ny)) { e.x = nx; e.y = ny; } else { e.vx *= -1; e.vy *= -1; }
+    e.angle = Math.atan2(aliveAllies[0].y - e.y, aliveAllies[0].x - e.x);
+  }
+  botTick += 1;
+  if (botTick >= 28) {
+    botTick = 0;
+    const botAlly = aliveAllies.find(a => !a.isPlayer);
+    if (botAlly) {
+      const rA = traceFrontShot(botAlly.x, botAlly.y, botAlly.angle, 40, aliveEnemies);
+      if (rA.hitType === "target" && rA.unit) rA.unit.hp = Math.max(0, rA.unit.hp - 100);
+    }
+    const shooter = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
+    const rE = traceFrontShot(shooter.x, shooter.y, shooter.angle, 42, aliveAllies);
+    if (rE.hitType === "target" && rE.unit) {
+      const isMe = !!rE.unit.isPlayer;
+      const red = isMe ? Math.min(0.65, (plusLvOf(g.items.helmet.frag) - 1) * 0.04 + (plusLvOf(g.items.belt.frag) - 1) * 0.04 + (g.crouch ? 0.35 : 0)) : 0;
+      const d = Math.max(25, Math.round((100 + g.arena * 10) * (1 - red)));
+      rE.unit.hp = Math.max(0, rE.unit.hp - d);
+      g.shotLine = { x1: shooter.x, y1: shooter.y, x2: rE.x, y2: rE.y, color: "#ff4d6d" };
+      if (isMe) g.status = `${shooter.name} sana -${d} dmage vurdu!`;
+    }
+  }
+  if (g.enemies.every(e => e.hp <= 0)) endFight(true);
+  else if (g.allies.every(a => a.hp <= 0)) endFight(false);
+}
+
+function tickArena() {
+  if (!g.match) return;
+  const me = g.allies.find(a => a.isPlayer);
+  if (me && me.hp > 0) {
+    const mag = Math.hypot(g.joyDx, g.joyDy);
+    if (mag >= 0.06) {
+      const ux = g.joyDx / mag, uy = g.joyDy / mag;
+      applyPlayerAngle(Math.atan2(uy, ux));
+      const spd = curStep() * Math.min(1, mag);
+      const nx = Math.max(5, Math.min(95, me.x + ux * spd)), ny = Math.max(6, Math.min(94, me.y + uy * spd));
+      if (!pointInCover(nx, ny)) { me.x = nx; me.y = ny; }
+    }
+  }
+  stepBots();
+  if (g.match) draw();
+}
+
+function updateJoystick(clientX, clientY, boxEl) {
+  const rect = boxEl.getBoundingClientRect();
+  const maxR = Math.max(1, rect.width * 0.36);
+  let dx = (clientX - (rect.left + rect.width / 2)) / maxR;
+  let dy = (clientY - (rect.top + rect.height / 2)) / maxR;
+  const len = Math.hypot(dx, dy);
+  if (len > 1) { dx /= len; dy /= len; }
+  g.joyDx = dx; g.joyDy = dy;
+  if (len > 0.06) applyPlayerAngle(Math.atan2(dy, dx));
+  draw();
+}
+
+function onJoyDown(e) { e.preventDefault(); g.joyActive = true; updateJoystick(e.clientX, e.clientY, e.currentTarget); }
+function onJoyMove(e) { if (!g.joyActive) return; e.preventDefault(); updateJoystick(e.clientX, e.clientY, e.currentTarget); }
+
+function fire() {
+  const me = g.allies.find(a => a.isPlayer);
+  if (!me || me.hp <= 0) return;
+  const aliveE = g.enemies.filter(e => e.hp > 0);
+  const res = traceFrontShot(me.x, me.y, g.angle, curRange(), aliveE);
+  g.shotLine = { x1: me.x, y1: me.y, x2: res.x, y2: res.y, color: res.hitType === "target" ? "#fde047" : (res.hitType === "cover" ? "#e2e8f0" : "#38bdf8") };
+  if (res.hitType === "cover") { g.status = "Kurşun sipere çarptı! (Joystick aktif)"; return draw(); }
+  if (res.hitType !== "target" || !res.unit) { g.status = `Ön yüzüne ateş edildi. Hedefe dön!`; return draw(); }
+  const baseDmg = Math.round(weaponBaseDmage() * (g.aim ? 1.25 : 1));
+  const enchDmg = getEnchantDmageBonus(baseDmg);
+  res.unit.hp = Math.max(0, res.unit.hp - (baseDmg + enchDmg));
+  g.status = enchDmg > 0
+    ? `${res.unit.name} hedefine <span style="color:#fde047;">-${baseDmg} dmage</span> + <span style="color:#e879f9;font-weight:900;">Efsun -${enchDmg} dmage</span>!`
+    : `${res.unit.name} hedefine <span style="color:#fde047;">-${baseDmg} dmage</span> vuruldu!`;
+  if (g.enemies.every(e => e.hp <= 0)) return endFight(true);
+  save();
+  draw();
+}
+
+function endFight(win) {
+  clearInterval(simLoop);
+  g.match = false;
+  g.liveOpponent = null;
+  resetJoystick();
+  g.shotLine = null;
+  if (win) {
+    g.wins += 1;
+    const gain = Math.round((50 + (g.arena - 1) * 25) * (g.mode === "3v3" ? 1.25 : 1.1));
+    g.coins += gain;
+    if (Math.random() < 0.25) g.scrolls += 1;
+    if (g.wins >= needWins()) {
+      g.arena += 1;
+      g.wins = 0;
+      g.status = `Arena ${g.arena}'e çıktın! Hedef: ${needWins()}`;
+    } else {
+      g.status = `KAZANDIN! +${gain} Para (${g.wins}/${needWins()})`;
+    }
+  } else {
+    g.wins = Math.max(0, g.wins - 1);
+    g.status = `KAYBETTİN! Galibiyet -1 (${g.wins}/${needWins()})`;
+  }
+  save();
+  draw();
+}
+
+function drawFighter(u, isAlly) {
+  if (u.hp <= 0) return "";
+  const hpPct = Math.max(0, Math.min(100, Math.round((u.hp / (u.maxHp || 1000)) * 100)));
+  const barCol = isAlly ? "#22c55e" : "#ef4444";
+  const bodyCol = u.isPlayer ? "#facc15" : (isAlly ? "#38bdf8" : "#fb7185");
+  const shoulderCol = u.isPlayer ? "#f59e0b" : (isAlly ? "#0284c7" : "#e11d48");
+  const sc = (u.isPlayer && g.crouch) ? "scale(0.88)" : "scale(1)";
+  const rotDeg = ((u.angle || 0) * 180) / Math.PI;
+  return `
+    <div style="position:absolute;left:${u.x}%;top:${u.y}%;transform:translate(-50%,-50%) ${sc};text-align:center;z-index:4;">
+      <div style="background:rgba(15,23,42,0.92);border:2px solid #090d16;border-radius:7px;padding:2px 5px;margin-bottom:2px;box-shadow:0 2px 0 #090d16;">
+        <div style="font-size:9px;font-weight:900;color:#fff;white-space:nowrap;line-height:1.1;">${u.name} • ${u.hp}</div>
+        <div style="width:46px;height:5px;background:#1e293b;border-radius:99px;overflow:hidden;margin-top:2px;border:1px solid #090d16;"><div style="width:${hpPct}%;height:100%;background:${barCol};"></div></div>
+      </div>
+      <div style="width:62px;height:62px;margin:0 auto;transform:rotate(${rotDeg}deg);transform-origin:center center;">
+        <svg width="62" height="62" viewBox="0 0 64 64" style="display:block;overflow:visible;">
+          <ellipse cx="31" cy="36" rx="16" ry="12" fill="rgba(2,6,23,0.45)" />
+          <line x1="34" y1="32" x2="62" y2="32" stroke="${g.aim && u.isPlayer ? "#fde047" : "rgba(255,255,255,0.45)"}" stroke-width="${g.aim && u.isPlayer ? "2.4" : "1.5"}" stroke-dasharray="3 2" />
+          <rect x="35" y="28" width="23" height="8" rx="3" fill="#e2e8f0" stroke="#090d16" stroke-width="2.4" />
+          <circle cx="59" cy="32" r="3.4" fill="#fb923c" stroke="#090d16" stroke-width="1.8" />
+          <circle cx="24" cy="21" r="6" fill="${shoulderCol}" stroke="#090d16" stroke-width="2.2" />
+          <circle cx="24" cy="43" r="6" fill="${shoulderCol}" stroke="#090d16" stroke-width="2.2" />
+          <circle cx="31" cy="32" r="12" fill="${bodyCol}" stroke="#090d16" stroke-width="2.5" />
+          <circle cx="35" cy="32" r="5" fill="#fffbeb" stroke="#090d16" stroke-width="2" />
+        </svg>
+      </div>
+    </div>
+  `;
+}
+
+function renderTopMatchBanner() {
+  if (!g.matchInvite) return "";
+  return `
+    <div style="background:linear-gradient(180deg,#1d4ed8,#1e3a8a);border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;padding:10px;border-radius:12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
+      <div><b style="color:#fde047;">${g.matchInvite.from}</b> Arena ${g.matchInvite.arena || 1} (${g.matchInvite.mode}) maç daveti attı</div>
+      <div style="display:flex;gap:6px;flex-shrink:0;">
+        <button onclick="acceptMatchInvite()" style="padding:5px 10px;border:2px solid #090d16;border-radius:8px;background:#22c55e;color:#090d16;font-weight:900;font-size:11px;box-shadow:0 2px 0 #090d16;">Kabul Et</button>
+        <button onclick="declineMatchInvite()" style="padding:5px 10px;border:2px solid #090d16;border-radius:8px;background:#ef4444;color:#fff;font-weight:900;font-size:11px;box-shadow:0 2px 0 #090d16;">Reddet</button>
+      </div>
+    </div>
+  `;
+}
+
+function draw() {
+  const root = document.getElementById("app");
+  if (!root) return;
+  ensureStarterGems();
+  const topBanner = renderTopMatchBanner();
+
+  if (g.match) {
+    const knobX = g.joyDx * 30, knobY = g.joyDy * 30;
+    root.innerHTML = `
+      ${topBanner}
+      <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;padding:8px 10px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:7px;">
+        <b style="color:#facc15;">ARENA ${g.arena} (${g.wins}/${needWins()})</b>
+        <span>${g.liveOpponent ? ("VS " + g.liveOpponent) : g.mode} • ${weaponBaseDmage()} dmage</span>
+        <button onclick="endFight(false)" style="color:#fff;background:#ef4444;border:2px solid #090d16;border-radius:7px;padding:3px 8px;font-weight:900;box-shadow:0 2px 0 #090d16;">Çık</button>
+      </div>
+      <div style="font-size:12px;color:#fef08a;background:#1e293b;border:2px solid #090d16;padding:7px 10px;border-radius:10px;margin-bottom:7px;font-weight:700;">${g.status}</div>
+      <div style="position:relative;height:520px;background:radial-gradient(circle at 50% 50%, #3b82f6 0%, #2563eb 58%, #1d4ed8 100%);border:3px solid #090d16;box-shadow:0 4px 0 #090d16;border-radius:18px;overflow:hidden;margin-bottom:10px;">
+        <div style="position:absolute;left:50%;top:50%;width:150px;height:150px;border-radius:50%;border:4px solid rgba(255,255,255,0.25);background:rgba(255,255,255,0.06);transform:translate(-50%,-50%);pointer-events:none;"></div>
+        <div style="position:absolute;left:50%;top:0;bottom:0;width:3px;background:rgba(255,255,255,0.16);transform:translateX(-50%);pointer-events:none;"></div>
+        ${COVERS.map(c => `<div style="position:absolute;left:${c.x}%;top:${c.y}%;width:${c.w}%;height:${c.h}%;background:linear-gradient(180deg,#f59e0b,#d97706);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:900;color:#090d16;letter-spacing:0.5px;z-index:2;">${c.label}</div>`).join("")}
+        ${g.shotLine ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;"><line x1="${g.shotLine.x1}" y1="${g.shotLine.y1}" x2="${g.shotLine.x2}" y2="${g.shotLine.y2}" stroke="${g.shotLine.color}" stroke-width="1.3" stroke-linecap="round" /></svg>` : ""}
+        ${g.enemies.map(e => drawFighter(e, false)).join("")}
+        ${g.allies.map(a => drawFighter(a, true)).join("")}
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;">
+        <div onpointerdown="onJoyDown(event)" onpointermove="onJoyMove(event)" style="position:relative;width:116px;height:116px;border-radius:50%;background:radial-gradient(circle,#1e293b,#0f172a);border:3px solid #090d16;box-shadow:0 4px 0 #090d16;touch-action:none;flex-shrink:0;">
+          <div style="position:absolute;left:50%;top:50%;width:42px;height:42px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fde047,#f59e0b);border:2.5px solid #090d16;transform:translate(calc(-50% + ${knobX}px), calc(-50% + ${knobY}px));pointer-events:none;box-shadow:0 3px 0 #090d16;"></div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+            <button onclick="g.aim=!g.aim;draw();" style="padding:9px;background:${g.aim?"#facc15":"#1e293b"};color:${g.aim?"#090d16":"#fff"};border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;font-size:11px;">NİŞAN</button>
+            <button onclick="g.crouch=!g.crouch;draw();" style="padding:9px;background:${g.crouch?"#22c55e":"#1e293b"};color:${g.crouch?"#090d16":"#fff"};border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;font-size:11px;">EĞİL</button>
+          </div>
+          <button onclick="fire()" style="padding:13px;background:linear-gradient(180deg,#ff4d6d,#e11d48);color:#fff;border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;border-radius:12px;font-weight:900;font-size:13px;">ATEŞ ET (${weaponBaseDmage()} dmage)</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const it = g.items[g.slot];
+  const gemView = g.vipGems ? "∞" : g.gems;
+  const realOnline = getRealOnlinePlayers();
+  const plusLv = plusLvOf(it.frag);
+
+  root.innerHTML = `
+    ${topBanner}
+    <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><b style="color:#facc15;font-size:17px;text-shadow:0 2px 0 #090d16;">TiN 2</b><span style="font-size:12px;color:#e2e8f0;font-weight:800;">Arena ${g.arena} (${g.wins}/${needWins()})</span></div>
+      ${!g.loggedIn ? `
+        <div style="display:flex;gap:6px;margin-bottom:8px;">
+          <input value="${g.username}" oninput="g.username=this.value;save();" placeholder="Username" style="width:105px;padding:7px 8px;border-radius:9px;border:2px solid #090d16;background:#090d16;color:#facc15;font-weight:800;font-size:12px;" />
+          <input value="${g.mailInput}" oninput="g.mailInput=this.value;" placeholder="Mail gir" style="flex:1;padding:7px 9px;border-radius:9px;border:2px solid #090d16;background:#090d16;color:#fff;font-size:12px;" />
+          <button onclick="login()" style="padding:7px 11px;border-radius:9px;border:2px solid #090d16;box-shadow:0 2px 0 #090d16;background:#facc15;color:#090d16;font-weight:900;font-size:12px;">Giriş</button>
+        </div>
+      ` : `
+        <div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:7px 10px;border-radius:10px;margin-bottom:8px;font-size:12px;">
+          <span>User: <b style="color:#facc15;">${g.username}</b>${g.joinedLobbyCode ? ` • Oda: <b style="color:#4ade80;">${g.joinedLobbyCode}</b>` : ""}</span>
+          <button onclick="save();g.loggedIn=false;g.mailInput='';draw();" style="padding:4px 8px;border:2px solid #334155;border-radius:7px;background:#1e293b;color:#f8fafc;font-size:11px;font-weight:800;">Hesap Değiştir</button>
+        </div>
+      `}
+      <div style="display:flex;justify-content:space-between;font-size:12px;background:#090d16;padding:8px;border-radius:10px;margin-bottom:8px;font-weight:800;">
+        <span>Para: <b style="color:#facc15;">${g.coins}₺</b></span><span>Elmas: <b style="color:#38bdf8;">${gemView}</b></span><span>Efsun: <b style="color:#e879f9;">${g.scrolls}</b></span>
+      </div>
+      <div style="font-size:12px;color:#fef08a;background:#1e293b;border:2px solid #090d16;padding:8px;border-radius:10px;font-weight:700;">${g.status}</div>
+    </div>
+
+    ${g.notice ? `
+      <div style="background:#581c87;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;padding:10px;border-radius:14px;margin-bottom:10px;font-size:12px;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><b>EFSUN BİLDİRİMİ • ${g.notice.item}</b><button onclick="g.notice=null;draw();" style="background:#090d16;border:none;border-radius:6px;padding:2px 7px;color:#fff;font-weight:800;">Kapat</button></div>
+        ${g.notice.list.map((x, i) => `<div style="margin-bottom:3px;">${i+1}. Özellik: <b style="color:#e879f9;">${x.text}</b> <span style="color:#86efac;">(Yüzdesel Şans • ${isVipUser() ? "VIP +%15" : "Max +%15"})</span></div>`).join("")}
+      </div>
+    ` : ""}
+
+    ${g.tab === "lobby" ? `
+      <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:14px;border-radius:16px;margin-bottom:10px;">
+        <div style="font-weight:900;margin-bottom:4px;">User: ${g.username || "ATTO"} • Can: 1000 HP • Silah: ${weaponBaseDmage()} dmage</div>
+        <div style="font-size:11px;color:#cbd5e1;margin-bottom:10px;">Mod: ${g.mode} (${teamCount()}v${teamCount()}) • Arena: ${g.arena} • Hedef: ${needWins()} Galibiyet • Menzil: ${curRange()}br</div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <button onclick="g.mode='2v2';save();draw();" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="2v2"?"#facc15":"#1e293b"};color:${g.mode==="2v2"?"#090d16":"#fff"};">2v2</button>
+          <button onclick="g.mode='3v3';save();draw();" style="flex:1;padding:9px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;font-weight:900;background:${g.mode==="3v3"?"#facc15":"#1e293b"};color:${g.mode==="3v3"?"#090d16":"#fff"};">3v3</button>
+        </div>
+        <div style="background:#090d16;border:2px solid #1e293b;border-radius:12px;padding:9px;margin-bottom:10px;">
+          <div style="font-size:11px;color:#38bdf8;font-weight:900;margin-bottom:6px;">Ortak Lobi Odası (Arkadaşınla Aynı Kodu Gir)</div>
+          <div style="display:flex;gap:6px;">
+            <input value="${g.lobbyCode}" oninput="g.lobbyCode=this.value.toUpperCase();" placeholder="Örn: ODA-1234" style="flex:1;padding:7px 8px;border-radius:8px;border:2px solid #1e293b;background:#0f172a;color:#facc15;font-weight:800;font-size:12px;" />
+            <button onclick="createOrJoinLobby()" style="padding:7px 10px;border-radius:8px;border:2px solid #090d16;background:#38bdf8;color:#090d16;font-weight:900;font-size:11px;">${g.joinedLobbyCode ? "Güncelle" : "Oda Kur/Gir"}</button>
+            ${g.joinedLobbyCode ? `<button onclick="leaveLobbyCode()" style="padding:7px 8px;border-radius:8px;border:2px solid #090d16;background:#ef4444;color:#fff;font-weight:900;font-size:11px;">Çık</button>` : ""}
+          </div>
+          ${g.joinedLobbyCode ? `<div style="font-size:11px;color:#4ade80;margin-top:6px;font-weight:800;">Aktif Oda: ${g.joinedLobbyCode} • Aynı odadaki arkadaşın arenaya girince eşleşirsiniz.</div>` : ""}
+        </div>
+        <button onclick="startFight()" style="width:100%;padding:12px;border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;border-radius:12px;background:linear-gradient(180deg,#4ade80,#22c55e);color:#090d16;font-weight:900;font-size:13px;">ARENAYA GİR (${g.mode} • Arena ${g.arena})</button>
+      </div>
+    ` : ""}
+
+    ${g.tab === "eq" ? `
+      <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;">
+        <div style="display:flex;gap:4px;margin-bottom:8px;">
+          ${[["weapon","Silah"],["helmet","Kask"],["belt","Kemer"],["boots","Bot"]].map(([k,l]) => `<button onclick="g.slot='${k}';draw();" style="flex:1;padding:7px;border:2px solid #090d16;border-radius:8px;font-size:11px;font-weight:900;background:${g.slot===k?"#facc15":"#1e293b"};color:${g.slot===k?"#090d16":"#fff"};">${l}</button>`).join("")}
+        </div>
+        <div style="font-weight:900;font-size:13px;">${it.name} • +${plusLv} Seviye (Max +8 • Yükseltme: ${it.frag})</div>
+        <div style="font-size:11px;color:#cbd5e1;margin-bottom:8px;">${it.desc}${g.slot === "weapon" ? (" • Güncel dmage: " + weaponBaseDmage()) : ""}</div>
+        <button onclick="if(g.coins<30){g.status='30₺ lazım';return draw();}g.coins-=30;it.frag+=1;save();g.status='Yükseltme eklendi (+' + plusLvOf(it.frag) + ' Lv)';draw();" style="width:100%;padding:8px;border:2px solid #090d16;border-radius:9px;background:#1e293b;color:#facc15;font-weight:900;font-size:12px;margin-bottom:8px;">Yükseltme Ekle (30₺)</button>
+        <div style="font-size:12px;margin-bottom:8px;">
+          <div>1. Efsun: <span style="color:#e879f9;font-weight:800;">${it.d1 || "Boş"}</span></div>
+          <div>2. Efsun: <span style="color:#e879f9;font-weight:800;">${it.d2 || "Boş"}</span></div>
+          <div>3. Efsun: ${g.slot3 ? `<span style="color:#e879f9;font-weight:800;">${it.d3 || "Açık"}</span>` : `<span style="color:#94a3b8;">Kilitli</span> <button onclick="unlockSlot3()" style="padding:2px 7px;border:2px solid #090d16;border-radius:6px;background:#facc15;color:#090d16;font-weight:900;font-size:10px;">1750₺ ile Aç</button>`}</div>
+        </div>
+        <button onclick="enchant()" style="width:100%;padding:10px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;background:#d946ef;color:#fff;font-weight:900;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • ${isVipUser() ? "VIP +%15" : "Max +%15"}</button>
+      </div>
+    ` : ""}
+
+    ${g.tab === "social" ? `
+      <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
+        <div style="font-weight:900;margin-bottom:6px;color:#38bdf8;">Username Girerek Arkadaşlık İsteği Gönder</div>
+        <div style="display:flex;gap:6px;margin-bottom:8px;">
+          <input value="${g.reqInput}" oninput="g.reqInput=this.value" placeholder="Hedef username yaz" style="flex:1;padding:7px 9px;border-radius:9px;border:2px solid #090d16;background:#090d16;color:#fff;font-size:12px;" />
+          <button onclick="sendFriendRequest()" style="padding:7px 11px;border:2px solid #090d16;box-shadow:0 2px 0 #090d16;border-radius:9px;background:#38bdf8;color:#090d16;font-weight:900;font-size:12px;">İstek At</button>
+        </div>
+        <div style="display:flex;gap:6px;margin-bottom:10px;">
+          <input value="${g.msgInput}" oninput="g.msgInput=this.value" placeholder="Aktif kullanıcıya mesaj yaz" style="flex:1;padding:7px 9px;border-radius:9px;border:2px solid #090d16;background:#090d16;color:#fff;font-size:12px;" />
+          <button onclick="sendDirectMessage()" style="padding:7px 11px;border:2px solid #090d16;box-shadow:0 2px 0 #090d16;border-radius:9px;background:#a855f7;color:#fff;font-weight:900;font-size:12px;">Gönder</button>
+        </div>
+        ${g.messages.length ? `<div style="font-weight:900;margin-bottom:6px;color:#c084fc;">İletişim Kutusu (${g.messages.length})</div><div style="margin-bottom:10px;">${g.messages.slice(0, 6).map(m => `<div style="background:#090d16;border:1.5px solid #1e293b;padding:5px 8px;border-radius:8px;margin-bottom:4px;font-size:11px;"><b style="color:#facc15;">${m.from}</b> <span style="color:#94a3b8;font-size:10px;">(${m.time})</span>: ${m.text}</div>`).join("")}</div>` : ""}
+        <div style="font-weight:900;margin-bottom:6px;color:#f0abfc;">Attığın İstekler (${g.sentRequests.length})</div>
+        <div style="margin-bottom:10px;">${g.sentRequests.length ? g.sentRequests.map(sr => `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;border:1.5px solid #1e293b;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>📤 <b>${sr.to}</b> <span style="color:#94a3b8;font-size:10px;">(${sr.type} • ${sr.time})</span></span><span style="color:#fde047;font-size:11px;font-weight:800;">${sr.state}</span></div>`).join("") : `<div style="color:#94a3b8;font-size:11px;">Henüz attığın istek yok.</div>`}</div>
+        ${g.friendInbox.length ? `<div style="font-weight:900;margin-bottom:6px;color:#38bdf8;">Sana Gelen Arkadaşlık İstekleri (${g.friendInbox.length})</div><div style="margin-bottom:10px;">${g.friendInbox.map(fn => `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>📩 ${fn}</span><button onclick="acceptFriendRequest('${fn.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#22c55e;color:#090d16;font-weight:900;font-size:11px;">Kabul Et</button></div>`).join("")}</div>` : ""}
+        <div style="font-weight:900;margin-bottom:6px;color:#facc15;">Arkadaşların (${g.friends.length})</div>
+        <div style="margin-bottom:10px;">${g.friends.length ? g.friends.map(fn => `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>${fn}</span><button onclick="sendMatchRequest('${fn.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#22c55e;color:#090d16;font-weight:900;font-size:11px;">Maç Daveti At</button></div>`).join("") : `<div style="color:#94a3b8;font-size:11px;">Henüz arkadaş yok.</div>`}</div>
+        <div style="font-weight:900;margin-bottom:6px;color:#4ade80;">Şu An Aktif Oyuncular (${realOnline.length})</div>
+        ${realOnline.length ? realOnline.map(p => {
+          const isFr = g.friends.some(x => x.toLowerCase() === p.username.toLowerCase());
+          return `<div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:6px 9px;border-radius:9px;margin-bottom:4px;"><span>🟢 ${p.username} <span style="color:#94a3b8;font-size:10px;">(Ar.${p.arena || 1}${p.lobbyCode ? " • " + p.lobbyCode : ""})</span></span><div style="display:flex;gap:5px;">${!isFr ? `<button onclick="sendFriendRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:800;font-size:11px;">Arkadaş Ekle</button>` : `<span style="color:#94a3b8;font-size:11px;">Arkadaş</span>`}<button onclick="sendMatchRequest('${p.username.replace(/'/g, "")}')" style="padding:4px 8px;border:2px solid #090d16;border-radius:7px;background:#facc15;color:#090d16;font-weight:800;font-size:11px;">Davet At</button></div></div>`;
+        }).join("") : `<div style="color:#94a3b8;font-size:11px;">Şu an aktif başka oyuncu yok.</div>`}
+      </div>
+    ` : ""}
+
+    ${g.tab === "shop" ? `
+      <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span>3. Arena Özel Silah (150₺ + 2 Elmas)</span>
+          <button onclick="if(g.arena<3||g.coins<150||(!g.vipGems&&g.gems<2)){g.status='Şartlar eksik';return draw();}g.coins-=150;if(!g.vipGems)g.gems-=2;save();g.status='Silah alındı!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#38bdf8;color:#090d16;font-weight:900;">Al</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Silah +4 Yükseltme</span>
+          <button onclick="g.items.weapon.frag=Math.min(32,g.items.weapon.frag+4);save();g.status='+4 Yükseltme eklendi!';draw();" style="padding:6px 10px;border:2px solid #090d16;border-radius:8px;background:#facc15;color:#090d16;font-weight:900;">Al</button>
+        </div>
+      </div>
+    ` : ""}
+
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:7px;border-radius:14px;">
+      ${[["lobby","Lobi"],["eq","Efsun"],["social","Online"],["shop","Mağaza"]].map(([k,l]) => `<button onclick="g.tab='${k}';save();draw();" style="padding:8px 4px;border:2px solid #090d16;border-radius:9px;font-weight:900;font-size:11px;background:${g.tab===k?"#facc15":"#090d16"};color:${g.tab===k?"#090d16":"#f8fafc"};">${l}</button>`).join("")}
+    </div>
+  `;
+}
+
+window.addEventListener("beforeunload", () => {
+  save();
+  touchOnlinePresence(true);
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    save();
+    touchOnlinePresence(true);
+  } else {
+    touchOnlinePresence(false);
+    pollSignals();
+    draw();
+  }
+});
+
+loadLastSession();
+touchOnlinePresence(false);
+pollSignals();
+draw();
