@@ -29,9 +29,7 @@ async function sbFetch(path, options = {}) {
       }
     });
     const txt = await res.text();
-    if (!res.ok) {
-      return { ok: false, error: `HTTP ${res.status}: ${txt.slice(0, 120)}`, data: null };
-    }
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}: ${txt.slice(0, 120)}`, data: null };
     return { ok: true, error: null, data: txt ? JSON.parse(txt) : [] };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : "Ağ hatası", data: null };
@@ -48,49 +46,19 @@ function defaultItems() {
 }
 
 const g = {
-  tab: "lobby",
-  username: "ATTO",
-  reqInput: "",
-  msgInput: "",
-  lobbyCode: "",
-  joinedLobbyCode: "",
-  lobbyMembers: [],
-  cloudError: "",
-  lastCloudSync: "",
-  remoteOnline: [],
-  friends: [],
-  friendInbox: [],
-  sentRequests: [],
-  messages: [],
-  matchInvite: null,
-  liveOpponent: null,
-  mailInput: "",
-  user: null,
-  loggedIn: false,
-  vipGems: false,
-  mode: "2v2",
-  arena: 1,
-  wins: 0,
-  coins: 2000,
-  gems: STARTER_GEMS,
-  scrolls: 5,
-  slot3: false,
-  slot: "weapon",
-  notice: null,
-  status: "Hazır! User adını yazıp Giriş yap (veya doğrudan Oda Kur/Gir ve Online sekmesini kullan).",
-  match: false,
-  crouch: false,
-  aim: false,
-  angle: -Math.PI / 2,
-  joyDx: 0,
-  joyDy: 0,
-  joyActive: false,
-  shotLine: null,
-  allies: [],
-  enemies: [],
-  items: defaultItems()
+  tab: "lobby", username: "ATTO", reqInput: "", msgInput: "",
+  lobbyCode: "", joinedLobbyCode: "", lobbyMembers: [],
+  cloudError: "", lastCloudSync: "", remoteOnline: [],
+  friends: [], friendInbox: [], sentRequests: [], messages: [],
+  matchInvite: null, liveOpponent: null, mailInput: "", user: null, loggedIn: false, vipGems: false,
+  mode: "2v2", arena: 1, wins: 0, coins: 2000, gems: STARTER_GEMS, scrolls: 5, slot3: false, slot: "weapon",
+  notice: null, status: "Hazır! User adını yazıp Giriş yap (veya doğrudan Oda Kur/Gir ve Online sekmesini kullan).",
+  match: false, crouch: false, aim: false, angle: -Math.PI / 2,
+  joyDx: 0, joyDy: 0, joyActive: false, shotLine: null, allies: [], enemies: [], items: defaultItems()
 };
-    const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v16") : null;
+const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("tin2_realtime_v17") : null;
+let lastArenaPush = 0;
+
 function isVipUser() { return g.user === VIP; }
 function ensureStarterGems() { if (!g.vipGems && (typeof g.gems !== "number" || g.gems < STARTER_GEMS)) g.gems = STARTER_GEMS; }
 function rollRate() {
@@ -122,6 +90,35 @@ function applyVip(m) {
   else { ensureStarterGems(); }
 }
 
+function getRoomTargets() {
+  const myLower = ((g.username || "").trim() || "ATTO").toLowerCase();
+  const codeUpper = (g.joinedLobbyCode || "").trim().toUpperCase();
+  if (!codeUpper) return [];
+  return getRealOnlinePlayers()
+    .filter(p => (p.lobbyCode || "").trim().toUpperCase() === codeUpper && p.username.toLowerCase() !== myLower)
+    .map(p => p.username);
+}
+
+async function pushArenaState(force = false) {
+  if (!g.match || !g.joinedLobbyCode) return;
+  const now = Date.now();
+  if (!force && now - lastArenaPush < 160) return;
+  lastArenaPush = now;
+  const me = g.allies.find(a => a.isPlayer);
+  if (!me) return;
+  const targets = getRoomTargets();
+  for (const toNick of targets) {
+    await pushCloudSignal({
+      kind: "arena_state",
+      from: (g.username || "").trim() || "ATTO",
+      to: toNick,
+      roomCode: g.joinedLobbyCode.toUpperCase(),
+      x: me.x, y: me.y, angle: me.angle, hp: me.hp,
+      crouch: !!g.crouch, aim: !!g.aim, shotLine: g.shotLine || null
+    });
+  }
+}
+
 async function syncCloudPresence(isLeaving = false) {
   const nick = ((g.username || "").trim()) || "ATTO";
   const key = nick.toLowerCase();
@@ -132,19 +129,11 @@ async function syncCloudPresence(isLeaving = false) {
   const up = await sbFetch("tin2_online", {
     method: "POST",
     body: JSON.stringify([{
-      username_key: key,
-      username: nick,
-      arena: g.arena,
-      mode: g.mode,
-      lobby_code: g.joinedLobbyCode || "",
-      in_match: !!g.match,
-      last_seen: Date.now()
+      username_key: key, username: nick, arena: g.arena, mode: g.mode,
+      lobby_code: (g.joinedLobbyCode || "").toUpperCase(), in_match: !!g.match, last_seen: Date.now()
     }])
   });
-  if (!up || !up.ok) {
-    g.cloudError = up ? up.error : "Online yazma hatası";
-    return;
-  }
+  if (!up || !up.ok) { g.cloudError = up ? up.error : "Online yazma hatası"; return; }
   const cutoff = Date.now() - ACTIVE_TTL_MS;
   const rowsRes = await sbFetch(`tin2_online?last_seen=gte.${cutoff}&order=last_seen.desc`);
   if (rowsRes && rowsRes.ok && Array.isArray(rowsRes.data)) {
@@ -154,18 +143,12 @@ async function syncCloudPresence(isLeaving = false) {
     g.remoteOnline = allActive
       .filter(r => r.username.trim().toLowerCase() !== key)
       .map(r => ({
-        username: r.username.trim(),
-        arena: r.arena || 1,
-        mode: r.mode || "2v2",
-        lobbyCode: (r.lobby_code || "").trim().toUpperCase(),
-        inMatch: !!r.in_match,
-        lastSeen: r.last_seen || Date.now()
+        username: r.username.trim(), arena: r.arena || 1, mode: r.mode || "2v2",
+        lobbyCode: (r.lobby_code || "").trim().toUpperCase(), inMatch: !!r.in_match, lastSeen: r.last_seen || Date.now()
       }));
     if (g.joinedLobbyCode) {
       const codeUpper = g.joinedLobbyCode.toUpperCase();
-      const members = allActive
-        .filter(r => (r.lobby_code || "").trim().toUpperCase() === codeUpper)
-        .map(r => r.username.trim());
+      const members = allActive.filter(r => (r.lobby_code || "").trim().toUpperCase() === codeUpper).map(r => r.username.trim());
       if (!members.some(m => m.toLowerCase() === key)) members.unshift(nick);
       g.lobbyMembers = members;
     } else {
@@ -184,18 +167,11 @@ async function syncCloudLobby(matchActive = false) {
   const up = await sbFetch("tin2_lobbies", {
     method: "POST",
     body: JSON.stringify([{
-      room_code: codeUpper,
-      host_user: myNick,
-      mode: g.mode,
-      arena: g.arena,
-      match_active: !!matchActive,
-      updated_at: Date.now()
+      room_code: codeUpper, host_user: myNick, mode: g.mode,
+      arena: g.arena, match_active: !!matchActive, updated_at: Date.now()
     }])
   });
-  if (!up || !up.ok) {
-    g.cloudError = up ? up.error : "Lobi yazma hatası";
-    return;
-  }
+  if (!up || !up.ok) { g.cloudError = up ? up.error : "Lobi yazma hatası"; return; }
   const roomsRes = await sbFetch(`tin2_lobbies?room_code=eq.${encodeURIComponent(codeUpper)}`);
   if (roomsRes && roomsRes.ok && Array.isArray(roomsRes.data) && roomsRes.data[0]) {
     const room = roomsRes.data[0];
@@ -205,20 +181,39 @@ async function syncCloudLobby(matchActive = false) {
       startFight(room.host_user, true, codeUpper, true);
     }
   }
-}
-async function pushCloudSignal(sig) {
+  }
+      async function pushCloudSignal(sig) {
   const id = Date.now() + "_" + Math.random().toString(36).slice(2, 8);
   await sbFetch("tin2_signals", {
     method: "POST",
-    body: JSON.stringify([{
-      id,
-      kind: sig.kind,
-      from_user: sig.from,
-      to_user: sig.to,
-      payload: sig,
-      created_at: Date.now()
-    }])
+    body: JSON.stringify([{ id, kind: sig.kind, from_user: sig.from, to_user: sig.to, payload: sig, created_at: Date.now() }])
   });
+}
+
+function applyRemoteArenaState(s) {
+  if (!g.match || !s || !s.from) return;
+  const fromLower = s.from.toLowerCase();
+  const targetEnemy = g.enemies.find(e => e.isRealPlayer && e.name.toLowerCase() === fromLower);
+  if (targetEnemy && targetEnemy.hp > 0) {
+    if (typeof s.x === "number") targetEnemy.x = s.x;
+    if (typeof s.y === "number") targetEnemy.y = s.y;
+    if (typeof s.angle === "number") targetEnemy.angle = s.angle;
+    if (typeof s.hp === "number") targetEnemy.hp = Math.max(0, Math.min(targetEnemy.hp, s.hp));
+    if (s.shotLine) g.shotLine = s.shotLine;
+  }
+}
+
+function applyRemoteHit(s) {
+  if (!g.match || !s) return;
+  const dmg = Math.max(1, Number(s.dmg) || 100);
+  const me = g.allies.find(a => a.isPlayer);
+  if (!me || me.hp <= 0) return;
+  const red = Math.min(0.65, (plusLvOf(g.items.helmet.frag) - 1) * 0.04 + (plusLvOf(g.items.belt.frag) - 1) * 0.04 + (g.crouch ? 0.35 : 0));
+  const finalDmg = Math.max(15, Math.round(dmg * (1 - red)));
+  me.hp = Math.max(0, me.hp - finalDmg);
+  g.status = `${s.from} sana -${finalDmg} dmage vurdu!`;
+  pushArenaState(true);
+  if (me.hp <= 0 && g.allies.every(a => a.hp <= 0)) endFight(false, true);
 }
 
 async function pollCloudSignals() {
@@ -261,6 +256,12 @@ async function pollCloudSignals() {
         g.messages.unshift({ from: s.from, text: s.text, time: s.time || "" });
         if (g.messages.length > 25) g.messages.length = 25;
         g.status = `Mesaj (${s.from}): ${s.text}`;
+      } else if (s.kind === "arena_state") {
+        applyRemoteArenaState(s);
+      } else if (s.kind === "arena_hit") {
+        applyRemoteHit(s);
+      } else if (s.kind === "arena_end" && g.match) {
+        endFight(!!s.opponentWon, true);
       }
       await sbFetch(`tin2_signals?id=eq.${encodeURIComponent(row.id)}`, { method: "DELETE" });
     }
@@ -272,17 +273,11 @@ function getRealOnlinePlayers() {
   const now = Date.now();
   return (g.remoteOnline || []).filter(p => p && p.username && (now - (p.lastSeen || 0)) <= ACTIVE_TTL_MS);
 }
-
-function pushSignal(sig) {
-  if (bus) bus.postMessage({ type: "signal", sig });
-  pushCloudSignal(sig);
-}
-
+function pushSignal(sig) { if (bus) bus.postMessage({ type: "signal", sig }); pushCloudSignal(sig); }
 function updateSentRequestStatus(toNick, reqType, newState) {
   const idx = g.sentRequests.findIndex(r => r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType);
   if (idx >= 0) g.sentRequests[idx].state = newState;
 }
-
 function profilePayload(mailKey) {
   ensureStarterGems();
   return {
@@ -292,37 +287,28 @@ function profilePayload(mailKey) {
     joinedLobbyCode: g.joinedLobbyCode, status: g.status, items: g.items
   };
 }
-
 function save() {
   const cleanNick = (g.username || "ATTO").trim() || "ATTO";
   g.username = cleanNick;
   ensureStarterGems();
-  localStorage.setItem("tin2_active_session_v16", JSON.stringify({ user: g.user, loggedIn: g.loggedIn, username: cleanNick, tab: g.tab, joinedLobbyCode: g.joinedLobbyCode, lobbyCode: g.lobbyCode }));
-  if (g.user) { applyVip(g.user); localStorage.setItem("tin2_account_v16_" + g.user, JSON.stringify(profilePayload(g.user))); }
+  localStorage.setItem("tin2_active_session_v17", JSON.stringify({ user: g.user, loggedIn: g.loggedIn, username: cleanNick, tab: g.tab, joinedLobbyCode: g.joinedLobbyCode, lobbyCode: g.lobbyCode }));
+  if (g.user) { applyVip(g.user); localStorage.setItem("tin2_account_v17_" + g.user, JSON.stringify(profilePayload(g.user))); }
 }
-
 function loadLastSession() {
   try {
-    const sessRaw = localStorage.getItem("tin2_active_session_v16");
+    const sessRaw = localStorage.getItem("tin2_active_session_v17");
     if (!sessRaw) return;
     const sess = JSON.parse(sessRaw);
     if (sess.user) {
-      const accRaw = localStorage.getItem("tin2_account_v16_" + sess.user);
+      const accRaw = localStorage.getItem("tin2_account_v17_" + sess.user);
       if (accRaw) {
         const acc = JSON.parse(accRaw);
         Object.assign(g, acc, {
-          user: sess.user,
-          loggedIn: !!sess.loggedIn,
-          tab: sess.tab || "lobby",
+          user: sess.user, loggedIn: !!sess.loggedIn, tab: sess.tab || "lobby",
           username: sess.username || acc.username || "ATTO",
           joinedLobbyCode: sess.joinedLobbyCode || acc.joinedLobbyCode || "",
           lobbyCode: sess.lobbyCode || sess.joinedLobbyCode || acc.joinedLobbyCode || "",
-          match: false,
-          liveOpponent: null,
-          shotLine: null,
-          joyDx: 0,
-          joyDy: 0,
-          joyActive: false
+          match: false, liveOpponent: null, shotLine: null, joyDx: 0, joyDy: 0, joyActive: false
         });
         applyVip(sess.user);
       }
@@ -333,11 +319,10 @@ function loadLastSession() {
     }
   } catch (e) {}
 }
-
 function login() {
   const m = (g.mailInput || "").trim().toLowerCase();
   if (!m || !m.includes("@")) { g.status = "Geçerli bir mail adresi gir."; return draw(); }
-  const raw = localStorage.getItem("tin2_account_v16_" + m);
+  const raw = localStorage.getItem("tin2_account_v17_" + m);
   const typedNick = (g.username || "").trim();
   if (raw) {
     const savedAcc = JSON.parse(raw);
@@ -349,33 +334,22 @@ function login() {
   g.status = m === VIP ? `${g.username} VIP girişi yapıldı: ∞ Elmas, +%15 Efsun!` : `${g.username} hesabı yüklendi (${g.gems} Elmas aktif).`;
   save(); syncCloudPresence(false); pollCloudSignals(); draw();
 }
-
 async function createOrJoinLobby() {
   const code = (g.lobbyCode || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
   g.joinedLobbyCode = code || ("ODA-" + Math.floor(1000 + Math.random() * 9000));
   g.lobbyCode = g.joinedLobbyCode;
   g.status = `Ortak Lobi Odası: ${g.joinedLobbyCode} • Aynı kodu giren arkadaşınla ortak odaya bağlanıyorsun.`;
-  save();
-  await syncCloudPresence(false);
-  await syncCloudLobby(false);
-  draw();
+  save(); await syncCloudPresence(false); await syncCloudLobby(false); draw();
 }
-
 async function leaveLobbyCode() {
-  g.joinedLobbyCode = "";
-  g.lobbyCode = "";
-  g.lobbyMembers = [];
+  g.joinedLobbyCode = ""; g.lobbyCode = ""; g.lobbyMembers = [];
   g.status = "Ortak lobi kodundan çıkıldı.";
-  save();
-  await syncCloudPresence(false);
-  draw();
+  save(); await syncCloudPresence(false); draw();
 }
-
 function recordSentRequest(toNick, reqType) {
   g.sentRequests = g.sentRequests.filter(r => !(r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType));
   g.sentRequests.unshift({ to: toNick, type: reqType, state: "Bildirim Gönderildi", time: new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }) });
 }
-
 function sendFriendRequest(targetOverride) {
   const target = ((targetOverride !== undefined ? targetOverride : g.reqInput) || "").trim();
   if (!target) { g.status = "Arkadaşlık isteği için username gir."; return draw(); }
@@ -387,7 +361,6 @@ function sendFriendRequest(targetOverride) {
   g.status = `${target} kişisine arkadaşlık isteği gönderildi!`;
   save(); draw();
 }
-
 function acceptFriendRequest(fromNick) {
   g.friendInbox = g.friendInbox.filter(x => x.toLowerCase() !== fromNick.toLowerCase());
   if (!g.friends.some(x => x.toLowerCase() === fromNick.toLowerCase())) g.friends.push(fromNick);
@@ -395,7 +368,6 @@ function acceptFriendRequest(fromNick) {
   g.status = `${fromNick} arkadaş listesine eklendi!`;
   save(); draw();
 }
-
 function sendMatchRequest(targetNick) {
   const target = (targetNick || "").trim();
   if (!target) return;
@@ -406,7 +378,6 @@ function sendMatchRequest(targetNick) {
   g.status = `${target} kişisine Arena ${g.arena} (${g.mode}) maç daveti gönderildi!`;
   save(); syncCloudPresence(false); syncCloudLobby(false); draw();
 }
-
 function sendDirectMessage(targetNick) {
   const text = (g.msgInput || "").trim();
   if (!text) { g.status = "Göndermek için mesaj yaz."; return draw(); }
@@ -420,7 +391,6 @@ function sendDirectMessage(targetNick) {
   g.status = `${target} kişisine mesaj gönderildi!`;
   save(); draw();
 }
-
 function acceptMatchInvite() {
   if (!g.matchInvite) return;
   const hostNick = g.matchInvite.from;
@@ -433,7 +403,6 @@ function acceptMatchInvite() {
   pushSignal({ kind: "match_accepted", from: g.username, to: hostNick, mode: invMode, arena: invArena, roomCode });
   startFight(hostNick, true, roomCode, false);
 }
-
 function declineMatchInvite() {
   if (!g.matchInvite) return;
   const hostNick = g.matchInvite.from;
@@ -442,7 +411,6 @@ function declineMatchInvite() {
   g.status = `${hostNick} maç davetini reddetti.`;
   save(); draw();
 }
-
 function unlockSlot3() {
   if (g.slot3) return;
   if (g.coins < 1750) { g.status = "3. Efsun için 1750₺ (Para) lazım!"; return draw(); }
@@ -450,7 +418,6 @@ function unlockSlot3() {
   g.status = "3. Efsun yuvası 1750₺ karşılığında açıldı!";
   save(); draw();
 }
-
 function enchant() {
   if (g.scrolls <= 0) { g.status = "Efsun Nesnen bitti!"; return draw(); }
   g.scrolls -= 1;
@@ -460,13 +427,13 @@ function enchant() {
   g.notice = { item: it.name, list: [a1, a2, ...(a3 ? [a3] : [])] };
   g.status = `${it.name} efsunlandı! Yüzdesel şans özellikleri aktif.`;
   save(); draw();
-    }
-    let simLoop = null, botTick = 0;
+                                               }
+          let simLoop = null, botTick = 0;
 setInterval(() => {
   syncCloudPresence(false).then(() => { if (!g.match && g.tab === "social") draw(); });
   pollCloudSignals();
   if (g.joinedLobbyCode && !g.match) syncCloudLobby(false);
-}, 1500);
+}, 600);
 
 function resetJoystick() { g.joyActive = false; g.joyDx = 0; g.joyDy = 0; }
 function applyPlayerAngle(targetAng) {
@@ -523,15 +490,15 @@ function startFight(realOpponentNick, isLiveDuel = false, roomCode = "", fromRem
   }));
 
   g.match = true; g.crouch = false; g.aim = false; g.angle = -Math.PI / 2;
-  resetJoystick(); g.shotLine = null; botTick = 0;
+  resetJoystick(); g.shotLine = null; botTick = 0; lastArenaPush = 0;
 
   const codeInfo = roomCode || g.joinedLobbyCode;
   g.status = g.liveOpponent
-    ? `Ortak Arena ${g.arena} (${g.mode}): ${g.username} vs ${g.liveOpponent}${codeInfo ? " • Oda: " + codeInfo : ""}`
+    ? `Canlı Ortak Arena ${g.arena} (${g.mode}): ${g.username} vs ${g.liveOpponent}${codeInfo ? " • Oda: " + codeInfo : ""}`
     : `Arena ${g.arena} (${g.mode}) başladı! 1000 HP • Joystick daima aktif.`;
 
   clearInterval(simLoop); simLoop = setInterval(tickArena, 55);
-  save(); syncCloudPresence(false);
+  save(); syncCloudPresence(false); pushArenaState(true);
   if (!fromRemoteSync && g.joinedLobbyCode) syncCloudLobby(true);
   draw();
 }
@@ -548,6 +515,7 @@ function stepBots() {
     a.angle = Math.atan2(aliveEnemies[0].y - a.y, aliveEnemies[0].x - a.x);
   }
   for (const e of aliveEnemies) {
+    if (e.isRealPlayer) continue;
     if (Math.random() < 0.04) { e.vx = (Math.random() - 0.5) * 2.1; e.vy = (Math.random() - 0.5) * 1.1; }
     let nx = e.x + e.vx, ny = e.y + e.vy;
     if (nx < 8 || nx > 92) { e.vx *= -1; nx = Math.max(8, Math.min(92, nx)); }
@@ -561,25 +529,29 @@ function stepBots() {
     const botAlly = aliveAllies.find(a => !a.isPlayer);
     if (botAlly) {
       const rA = traceFrontShot(botAlly.x, botAlly.y, botAlly.angle, 40, aliveEnemies);
-      if (rA.hitType === "target" && rA.unit) rA.unit.hp = Math.max(0, rA.unit.hp - 100);
+      if (rA.hitType === "target" && rA.unit && !rA.unit.isRealPlayer) rA.unit.hp = Math.max(0, rA.unit.hp - 100);
     }
-    const shooter = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
-    const rE = traceFrontShot(shooter.x, shooter.y, shooter.angle, 42, aliveAllies);
-    if (rE.hitType === "target" && rE.unit) {
-      const isMe = !!rE.unit.isPlayer;
-      const red = isMe ? Math.min(0.65, (plusLvOf(g.items.helmet.frag) - 1) * 0.04 + (plusLvOf(g.items.belt.frag) - 1) * 0.04 + (g.crouch ? 0.35 : 0)) : 0;
-      const d = Math.max(25, Math.round((100 + g.arena * 10) * (1 - red)));
-      rE.unit.hp = Math.max(0, rE.unit.hp - d);
-      g.shotLine = { x1: shooter.x, y1: shooter.y, x2: rE.x, y2: rE.y, color: "#ff4d6d" };
-      if (isMe) g.status = `${shooter.name} sana -${d} dmage vurdu!`;
+    const botEnemies = aliveEnemies.filter(e => !e.isRealPlayer);
+    if (botEnemies.length) {
+      const shooter = botEnemies[Math.floor(Math.random() * botEnemies.length)];
+      const rE = traceFrontShot(shooter.x, shooter.y, shooter.angle, 42, aliveAllies);
+      if (rE.hitType === "target" && rE.unit) {
+        const isMe = !!rE.unit.isPlayer;
+        const red = isMe ? Math.min(0.65, (plusLvOf(g.items.helmet.frag) - 1) * 0.04 + (plusLvOf(g.items.belt.frag) - 1) * 0.04 + (g.crouch ? 0.35 : 0)) : 0;
+        const d = Math.max(25, Math.round((100 + g.arena * 10) * (1 - red)));
+        rE.unit.hp = Math.max(0, rE.unit.hp - d);
+        g.shotLine = { x1: shooter.x, y1: shooter.y, x2: rE.x, y2: rE.y, color: "#ff4d6d" };
+        if (isMe) g.status = `${shooter.name} sana -${d} dmage vurdu!`;
+      }
     }
   }
-  if (g.enemies.every(e => e.hp <= 0)) endFight(true);
-  else if (g.allies.every(a => a.hp <= 0)) endFight(false);
+  if (g.enemies.every(e => e.hp <= 0)) endFight(true, false);
+  else if (g.allies.every(a => a.hp <= 0)) endFight(false, false);
 }
 
 function tickArena() {
   if (!g.match) return;
+  let moved = false;
   const me = g.allies.find(a => a.isPlayer);
   if (me && me.hp > 0) {
     const mag = Math.hypot(g.joyDx, g.joyDy);
@@ -588,10 +560,11 @@ function tickArena() {
       applyPlayerAngle(Math.atan2(uy, ux));
       const spd = curStep() * Math.min(1, mag);
       const nx = Math.max(5, Math.min(95, me.x + ux * spd)), ny = Math.max(6, Math.min(94, me.y + uy * spd));
-      if (!pointInCover(nx, ny)) { me.x = nx; me.y = ny; }
+      if (!pointInCover(nx, ny)) { me.x = nx; me.y = ny; moved = true; }
     }
   }
   stepBots();
+  if (moved) pushArenaState(false);
   if (g.match) draw();
 }
 
@@ -604,6 +577,7 @@ function updateJoystick(clientX, clientY, boxEl) {
   if (len > 1) { dx /= len; dy /= len; }
   g.joyDx = dx; g.joyDy = dy;
   if (len > 0.06) applyPlayerAngle(Math.atan2(dy, dx));
+  pushArenaState(false);
   draw();
 }
 function onJoyDown(e) { e.preventDefault(); g.joyActive = true; updateJoystick(e.clientX, e.clientY, e.currentTarget); }
@@ -615,20 +589,30 @@ function fire() {
   const aliveE = g.enemies.filter(e => e.hp > 0);
   const res = traceFrontShot(me.x, me.y, g.angle, curRange(), aliveE);
   g.shotLine = { x1: me.x, y1: me.y, x2: res.x, y2: res.y, color: res.hitType === "target" ? "#fde047" : (res.hitType === "cover" ? "#e2e8f0" : "#38bdf8") };
-  if (res.hitType === "cover") { g.status = "Kurşun sipere çarptı! (Joystick aktif)"; return draw(); }
-  if (res.hitType !== "target" || !res.unit) { g.status = `Ön yüzüne ateş edildi. Hedefe dön!`; return draw(); }
+  if (res.hitType === "cover") { g.status = "Kurşun sipere çarptı! (Joystick aktif)"; pushArenaState(true); return draw(); }
+  if (res.hitType !== "target" || !res.unit) { g.status = `Ön yüzüne ateş edildi. Hedefe dön!`; pushArenaState(true); return draw(); }
   const baseDmg = Math.round(weaponBaseDmage() * (g.aim ? 1.25 : 1));
   const enchDmg = getEnchantDmageBonus(baseDmg);
-  res.unit.hp = Math.max(0, res.unit.hp - (baseDmg + enchDmg));
+  const totalDmg = baseDmg + enchDmg;
+  res.unit.hp = Math.max(0, res.unit.hp - totalDmg);
+  if (res.unit.isRealPlayer) {
+    pushCloudSignal({ kind: "arena_hit", from: (g.username || "").trim() || "ATTO", to: res.unit.name, dmg: totalDmg });
+  }
   g.status = enchDmg > 0
     ? `${res.unit.name} hedefine <span style="color:#fde047;">-${baseDmg} dmage</span> + <span style="color:#e879f9;font-weight:900;">Efsun -${enchDmg} dmage</span>!`
     : `${res.unit.name} hedefine <span style="color:#fde047;">-${baseDmg} dmage</span> vuruldu!`;
-  if (g.enemies.every(e => e.hp <= 0)) return endFight(true);
+  pushArenaState(true);
+  if (g.enemies.every(e => e.hp <= 0)) return endFight(true, false);
   save(); draw();
 }
 
-function endFight(win) {
+function endFight(win, fromRemoteEnd = false) {
   clearInterval(simLoop); g.match = false; g.liveOpponent = null; resetJoystick(); g.shotLine = null;
+  if (!fromRemoteEnd) {
+    for (const toNick of getRoomTargets()) {
+      pushCloudSignal({ kind: "arena_end", from: (g.username || "").trim() || "ATTO", to: toNick, opponentWon: !win });
+    }
+  }
   if (win) {
     g.wins += 1;
     const gain = Math.round((50 + (g.arena - 1) * 25) * (g.mode === "3v3" ? 1.25 : 1.1));
@@ -643,8 +627,8 @@ function endFight(win) {
   save(); syncCloudPresence(false);
   if (g.joinedLobbyCode) syncCloudLobby(false);
   draw();
-                                 }
-      function drawFighter(u, isAlly) {
+    }
+                                                   function drawFighter(u, isAlly) {
   if (u.hp <= 0) return "";
   const hpPct = Math.max(0, Math.min(100, Math.round((u.hp / (u.maxHp || 1000)) * 100)));
   const barCol = isAlly ? "#22c55e" : "#ef4444";
@@ -700,7 +684,7 @@ function draw() {
       <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;padding:8px 10px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:7px;">
         <b style="color:#facc15;">ARENA ${g.arena} (${g.wins}/${needWins()})</b>
         <span>${g.liveOpponent ? ("VS " + g.liveOpponent) : g.mode} • ${weaponBaseDmage()} dmage</span>
-        <button onclick="endFight(false)" style="color:#fff;background:#ef4444;border:2px solid #090d16;border-radius:7px;padding:3px 8px;font-weight:900;box-shadow:0 2px 0 #090d16;">Çık</button>
+        <button onclick="endFight(false,false)" style="color:#fff;background:#ef4444;border:2px solid #090d16;border-radius:7px;padding:3px 8px;font-weight:900;box-shadow:0 2px 0 #090d16;">Çık</button>
       </div>
       <div style="font-size:12px;color:#fef08a;background:#1e293b;border:2px solid #090d16;padding:7px 10px;border-radius:10px;margin-bottom:7px;font-weight:700;">${g.status}</div>
       <div style="position:relative;height:520px;background:radial-gradient(circle at 50% 50%, #3b82f6 0%, #2563eb 58%, #1d4ed8 100%);border:3px solid #090d16;box-shadow:0 4px 0 #090d16;border-radius:18px;overflow:hidden;margin-bottom:10px;">
@@ -800,7 +784,7 @@ function draw() {
         <button onclick="enchant()" style="width:100%;padding:10px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;background:#d946ef;color:#fff;font-weight:900;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • ${isVipUser() ? "VIP +%15" : "Max +%15"}</button>
       </div>
     ` : ""}
-        ${g.tab === "social" ? `
+           ${g.tab === "social" ? `
       <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:11px;">
           <span style="color:${g.cloudError?"#f87171":"#4ade80"};font-weight:800;">${g.cloudError ? ("Bulut Hatası: " + g.cloudError) : ("Supabase Aktif • Son Sync: " + (g.lastCloudSync || "Bekleniyor"))}</span>
@@ -858,4 +842,4 @@ loadLastSession();
 syncCloudPresence(false);
 pollCloudSignals();
 draw();
-        
+                                                                                                                                                                                                                                                                                             
