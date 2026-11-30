@@ -827,4 +827,30 @@
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;background:#090d16;padding:7px 9px;border-radius:9px;">
               <span>${nextShopHelmet ? (nextShopHelmet.name + " (Lv " + nextShopHelmet.lv + " • " + nextShopHelmet.cost + "₺)") : "Kask Max Seviye"}</span>
-              ${nextShopHelmet ? `<button onclick="buyShopTier('helmet')" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:900;">Al</bu
+              ${nextShopHelmet ? `<button onclick="buyShopTier('helmet')" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:900;">Al</button>` : ""}
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;background:#090d16;padding:7px 9px;border-radius:9px;">
+              <span>${nextShopBelt ? (nextShopBelt.name + " (Lv " + nextShopBelt.lv + " • " + nextShopBelt.cost + "₺)") : "Kemer Max Seviye"}</span>
+              ${nextShopBelt ? `<button onclick="buyShopTier('belt')" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#4ade80;color:#090d16;font-weight:900;">Al</button>` : ""}
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:7px 9px;border-radius:9px;">
+              <span>${nextShopBoots ? (nextShopBoots.name + " (Lv " + nextShopBoots.lv + " • " + nextShopBoots.cost + "₺)") : "Bot Max Seviye"}</span>
+              ${nextShopBoots ? `<button onclick="buyShopTier('boots')" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#fb923c;color:#090d16;font-weight:900;">Al</button>` : ""}
+            </div>
+          </div>
+        ` : ""}
+
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:7px;border-radius:14px;">
+          ${[["lobby","Lobi"],["eq","Efsun"],["social","Online"],["shop","Mağaza"]].map(([k,l]) => `<button onclick="g.tab='${k}';save();draw();" style="padding:8px 4px;border:2px solid #090d16;border-radius:9px;font-weight:900;font-size:11px;background:${g.tab===k?"#facc15":"#090d16"};color:${g.tab===k?"#090d16":"#f8fafc"};">${l}</button>`).join("")}
+        </div>
+      `;
+    }
+
+    window.addEventListener("beforeunload", save);
+    loadLastSession();
+    touchOnlinePresence();
+    pollSignals();
+    draw();
+  </script>
+</body>
+</html>
