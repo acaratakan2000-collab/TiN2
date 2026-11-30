@@ -212,7 +212,7 @@
     function updateSentRequestStatus(toNick, reqType, newState) {
       const idx = g.sentRequests.findIndex(r => r.to.toLowerCase() === toNick.toLowerCase() && r.type === reqType);
       if (idx >= 0) g.sentRequests[idx].state = newState;
-      }
+                   }
         function pollSignals() {
       const myNick = (g.username || "").trim().toLowerCase();
       if (!myNick) return;
@@ -828,14 +828,6 @@
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;background:#090d16;padding:7px 9px;border-radius:9px;">
               <span>${nextShopHelmet ? (nextShopHelmet.name + " (Lv " + nextShopHelmet.lv + " • " + nextShopHelmet.cost + "₺)") : "Kask Max Seviye"}</span>
               ${nextShopHelmet ? `<button onclick="buyShopTier('helmet')" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#38bdf8;color:#090d16;font-weight:900;">Al</button>` : ""}
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;background:#090d16;padding:7px 9px;border-radius:9px;">
-              <span>${nextShopBelt ? (nextShopBelt.name + " (Lv " + nextShopBelt.lv + " • " + nextShopBelt.cost + "₺)") : "Kemer Max Seviye"}</span>
-              ${nextShopBelt ? `<button onclick="buyShopTier('belt')" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#4ade80;color:#090d16;font-weight:900;">Al</button>` : ""}
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;background:#090d16;padding:7px 9px;border-radius:9px;">
-              <span>${nextShopBoots ? (nextShopBoots.name + " (Lv " + nextShopBoots.lv + " • " + nextShopBoots.cost + "₺)") : "Bot Max Seviye"}</span>
-              ${nextShopBoots ? `<button onclick="buyShopTier('boots')" style="padding:5px 10px;border:2px solid #090d16;border-radius:7px;background:#fb923c;color:#090d16;font-weight:900;">Al</button>` : ""}
             </div>
           </div>
         ` : ""}
