@@ -64,7 +64,7 @@ function isTypingInInput() {
   return !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA"));
 }
 
-function isVipUser() { return g.user === VIP; }
+function isVipUser() { return (g.user || "").trim().toLowerCase() === VIP.toLowerCase(); }
 function ensureStarterGems() { if (!g.vipGems && (typeof g.gems !== "number" || g.gems < STARTER_GEMS)) g.gems = STARTER_GEMS; }
 function rollRate() {
   if (isVipUser()) return 15;
@@ -76,7 +76,12 @@ function rollRate() {
 function rollAttr() { const s = STATS[Math.floor(Math.random() * STATS.length)]; const p = rollRate(); return { text: `${s} +%${p}`, p, stat: s }; }
 function needWins(a = g.arena) { return 10 + (a - 1) * 5; }
 function plusLvOf(frag) { const steps = Math.floor(Math.max(0, (frag || 1) - 1) / 4); return Math.min(8, 1 + steps); }
-function weaponBaseDmage() { const lv = plusLvOf(g.items.weapon.frag); const extraFrag = Math.max(0, (g.items.weapon.frag || 1) - 1); return 100 + (lv - 1) * 35 + extraFrag * 6; }
+function weaponBaseDmage() {
+  if (isVipUser()) return 1000;
+  const lv = plusLvOf(g.items.weapon.frag);
+  const extraFrag = Math.max(0, (g.items.weapon.frag || 1) - 1);
+  return 100 + (lv - 1) * 35 + extraFrag * 6;
+}
 function curRange() { return g.items.weapon.range + (plusLvOf(g.items.weapon.frag) - 1) * 2 + (g.aim ? 9 : 0); }
 function curStep() { const bootBonus = Math.min(0.24, (plusLvOf(g.items.boots.frag) - 1) * 0.03); const base = Math.min(0.85, 0.58 + bootBonus); return g.crouch ? base * 0.6 : base; }
 function parseEnchantPercent(txt) { if (!txt) return 0; const m = txt.match(/\+%(\d+)/); return m ? parseInt(m[1], 10) : 0; }
@@ -91,7 +96,7 @@ function getEnchantDmageBonus(baseDmg) {
   return bonus;
 }
 function applyVip(m) {
-  if (m === VIP) { g.vipGems = true; g.gems = 999999; g.coins = Math.max(g.coins, 5000); g.scrolls = Math.max(g.scrolls, 100); }
+  if ((m || "").trim().toLowerCase() === VIP.toLowerCase()) { g.vipGems = true; g.gems = 999999; g.coins = Math.max(g.coins, 5000); g.scrolls = Math.max(g.scrolls, 100); }
   else { ensureStarterGems(); }
 }
 
@@ -192,8 +197,8 @@ async function syncCloudLobby(matchActive = false, matchNonce = "") {
       if (!room.match_active) g.lastRoomMatchNonce = "";
     }
   }
-    }
-async function pushCloudSignal(sig) {
+  }
+    async function pushCloudSignal(sig) {
   const id = Date.now() + "_" + Math.random().toString(36).slice(2, 9);
   await sbFetch("tin2_signals", {
     method: "POST",
@@ -348,7 +353,7 @@ function login() {
     g.user = m; g.loggedIn = true; g.username = typedNick || "ATTO"; g.friends = []; g.friendInbox = []; g.sentRequests = []; g.messages = []; g.chatTarget = ""; g.vipGems = false; g.mode = "2v2"; g.arena = 1; g.wins = 0; g.coins = 2000; g.gems = STARTER_GEMS; g.scrolls = 5; g.slot3 = false; g.slot = "weapon"; g.joinedLobbyCode = ""; g.items = defaultItems();
   }
   applyVip(m);
-  g.status = m === VIP ? `${g.username} VIP girişi yapıldı: ∞ Elmas, +%15 Efsun!` : `${g.username} hesabı yüklendi (${g.gems} Elmas aktif).`;
+  g.status = isVipUser() ? `${g.username} VIP girişi yapıldı: 1000 Silah Hasarı, ∞ Elmas, +%15 Efsun!` : `${g.username} hesabı yüklendi (${g.gems} Elmas aktif).`;
   save(); syncCloudPresence(false); pollCloudSignals(); draw();
 }
 async function createOrJoinLobby() {
@@ -454,8 +459,8 @@ function enchant() {
   g.notice = { item: it.name, list: [a1, a2, ...(a3 ? [a3] : [])] };
   g.status = `${it.name} efsunlandı! Yüzdesel şans özellikleri aktif.`;
   save(); draw();
-    }
-          let simLoop = null, botTick = 0;
+      }
+                                let simLoop = null, botTick = 0;
 setInterval(() => {
   syncCloudPresence(false).then(() => { if (!g.match && !isTypingInInput() && (g.tab === "social" || g.tab === "chat" || g.tab === "lobby")) draw(); });
   pollCloudSignals();
@@ -654,7 +659,7 @@ function endFight(win, fromRemoteEnd = false) {
   save(); syncCloudPresence(false);
   if (g.joinedLobbyCode) syncCloudLobby(false);
   draw(true);
-            }
+  }
     function drawFighter(u, isAlly) {
   if (u.hp <= 0) return "";
   const hpPct = Math.max(0, Math.min(100, Math.round((u.hp / (u.maxHp || 1000)) * 100)));
@@ -812,7 +817,7 @@ function draw(force = false) {
         <button onclick="enchant()" style="width:100%;padding:10px;border:2.5px solid #090d16;box-shadow:0 3px 0 #090d16;border-radius:10px;background:#d946ef;color:#fff;font-weight:900;font-size:12px;">Efsun Nesnesi Bas (${g.scrolls}) • ${isVipUser() ? "VIP +%15" : "Max +%15"}</button>
       </div>
     ` : ""}
-                                                                           ${g.tab === "social" ? `
+             ${g.tab === "social" ? `
       <div style="background:linear-gradient(180deg,#1e293b,#0f172a);border:2.5px solid #090d16;box-shadow:0 4px 0 #090d16;padding:12px;border-radius:16px;margin-bottom:10px;font-size:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:11px;">
           <span style="color:${g.cloudError?"#f87171":"#4ade80"};font-weight:800;">${g.cloudError ? ("Bulut Hatası: " + g.cloudError) : ("Supabase Aktif • Son Sync: " + (g.lastCloudSync || "Bekleniyor"))}</span>
@@ -889,4 +894,3 @@ loadLastSession();
 syncCloudPresence(false);
 pollCloudSignals();
 draw(true);
-            
